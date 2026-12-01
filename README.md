@@ -39,3 +39,9 @@
 2. GitHub 저장소의 **Settings → Pages** 메뉴로 이동합니다.
 3. **Build and deployment**의 Source를 `Deploy from a branch`로 선택하고, Branch를 `main` (폴더 `/ (root)`)으로 저장합니다.
 4. 잠시 후 발급되는 `https://<사용자명>.github.io/<저장소명>/` 주소로 바로 접속할 수 있습니다.
+
+---
+
+## [2026-12-01 23:42] 업데이트 이력 (Commit ID: 6cc9324)
+- **수정 내용**: GitHub Pages 배포용 순수 정적 플래시카드 웹앱 초기 구현 (`index.html`, `css/style.css`, `js/parser.js`, `js/storage.js`, `js/tts.js`, `js/app.js`, `README.md`, `.gitignore`) — 엑셀 2열 복사-붙여넣기(셀 내 줄바꿈 지원), 무손실 `.txt` 다운로드/업로드, 멀티 덱 및 `localStorage` 자동 저장, 랜덤 셔플, 앞↔뒤 전환, 알아요/몰라요 채점 및 오답 집중 복습, 북마크, TTS 음성 읽기, 큰 글씨 5단계 자동 최적화 + 사용자 크기 조절, 반응형 PC 단축키 및 모바일 스와이프 구현
+- **검증 결과**: `node --check` 4개 JS 모듈 구문 검사 통과, Node CLI 단위 테스트(엑셀 줄바꿈·따옴표 파싱, `.txt` 왕복 직렬화, `Storage` 셔플/라운드 통계, 97개 DOM ID 매칭) 전체 통과
