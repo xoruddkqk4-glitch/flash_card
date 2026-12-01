@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light" data-font-scale="large">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>플래시카드</title>
+  <meta name="description" content="엑셀 복사-붙여넣기와 TXT 입출력을 지원하는 간편한 큰 글씨 플래시카드 웹앱">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/parser.js" defer></script>
+  <script src="js/storage.js" defer></script>
+  <script src="js/tts.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 모바일 드로어 배경 -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
+
+    <!-- 좌측 덱 사이드바 (PC 고정 / 모바일 드로어) -->
+    <aside id="deck-sidebar" class="sidebar" aria-label="덱 목록">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">▤</span>
+          <span class="brand-title">플래시카드</span>
+        </div>
+        <button id="btn-close-sidebar" class="icon-btn mobile-only" type="button" aria-label="사이드바 닫기">✕</button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="btn-new-deck" class="btn btn-primary btn-full" type="button">+ 새 덱 만들기</button>
+      </div>
+
+      <div class="sidebar-section-label">내 덱 목록</div>
+      <nav id="deck-list" class="deck-list" aria-label="저장된 덱"></nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-sidebar-upload-txt" class="btn btn-ghost btn-full" type="button">
+          TXT 파일로 새 덱 올리기
+        </button>
+      </div>
+    </aside>
+
+    <!-- 메인 영역 -->
+    <main class="main-content">
+      <!-- 상단 바 -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-open-sidebar" class="icon-btn mobile-only" type="button" aria-label="덱 목록 열기">☰</button>
+          <h1 id="active-deck-title" class="deck-heading">플래시카드</h1>
+        </div>
+
+        <div class="topbar-right">
+          <!-- 모드 탭 (덱이 있을 때 표시) -->
+          <div id="view-tabs" class="segmented-control hidden" role="tablist" aria-label="화면 전환">
+            <button id="tab-study" class="segmented-btn active" type="button" role="tab" aria-selected="true">학습</button>
+            <button id="tab-manage" class="segmented-btn" type="button" role="tab" aria-selected="false">카드 관리</button>
+          </div>
+
+          <!-- 글씨 크기 조절 -->
+          <div id="font-scale-control" class="segmented-control font-scale-group" role="group" aria-label="글씨 크기">
+            <button class="segmented-btn" type="button" data-font-scale="normal" title="글씨 보통">보통</button>
+            <button class="segmented-btn active" type="button" data-font-scale="large" title="글씨 크게">크게</button>
+            <button class="segmented-btn" type="button" data-font-scale="xlarge" title="글씨 아주 크게">아주 크게</button>
+          </div>
+
+          <button id="btn-tts-settings" class="icon-btn" type="button" title="음성(TTS) 설정" aria-label="음성(TTS) 설정">🔊</button>
+          <button id="btn-help" class="icon-btn" type="button" title="단축키 및 사용 안내 (?)" aria-label="단축키 도움말">?</button>
+          <button id="btn-theme-toggle" class="icon-btn" type="button" title="테마 전환" aria-label="라이트/다크 테마 전환">🌙</button>
+        </div>
+      </header>
+
+      <!-- 1. 비어있는 초기 상태 -->
+      <section id="empty-state" class="empty-state">
+        <div class="empty-card">
+          <div class="empty-badge">시작하기</div>
+          <h2>나만의 플래시카드 덱을 만들어 보세요</h2>
+          <p class="empty-desc">
+            엑셀이나 구글 시트에서 <strong>앞면 · 뒷면 2열</strong>을 복사해 그대로 붙여넣거나,
+            <code>.txt</code> 파일을 업로드해 바로 학습할 수 있습니다.
+          </p>
+
+          <div class="empty-cta">
+            <button id="btn-empty-paste" class="btn btn-primary btn-lg" type="button">+ 엑셀 붙여넣기로 시작</button>
+            <button id="btn-empty-upload" class="btn btn-secondary btn-lg" type="button">TXT 파일 업로드</button>
+          </div>
+
+          <div class="format-guide">
+            <div class="format-guide-title">엑셀 복사-붙여넣기 예시</div>
+            <div class="format-table">
+              <div class="format-row format-head">
+                <div>A열 (앞면)</div>
+                <div>B열 (뒷면)</div>
+              </div>
+              <div class="format-row">
+                <div>ubiquitous</div>
+                <div>어디에나 있는, 아주 흔한</div>
+              </div>
+              <div class="format-row">
+                <div>HTTP 404</div>
+                <div>요청한 리소스를 찾을 수 없음<br>(셀 내 줄바꿈 Alt+Enter도 지원)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 학습 화면 -->
+      <section id="study-view" class="study-view hidden" aria-label="학습 화면">
+        <!-- 학습 도구 모음 -->
+        <div class="study-toolbar">
+          <div class="filter-group" role="group" aria-label="카드 필터">
+            <button class="pill-btn active" type="button" data-filter="all">
+              전체 <span id="count-all" class="pill-count">0</span>
+            </button>
+            <button class="pill-btn" type="button" data-filter="unknown">
+              오답만 <span id="count-unknown" class="pill-count">0</span>
+            </button>
+            <button class="pill-btn" type="button" data-filter="bookmarked">
+              북마크 <span id="count-bookmarked" class="pill-count">0</span>
+            </button>
+          </div>
+
+          <div class="study-toggles">
+            <button id="btn-shuffle" class="tool-btn" type="button" title="카드 순서 무작위 섞기 (S)">
+              <span aria-hidden="true">🔀</span> <span id="label-shuffle">랜덤 섞기</span>
+            </button>
+            <button id="btn-reverse" class="tool-btn" type="button" title="뒷면을 보고 앞면 맞추기 전환 (R)">
+              <span aria-hidden="true">⇄</span> <span id="label-reverse">앞→뒤</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 진행률 바 -->
+        <div class="progress-row">
+          <div class="progress-track" aria-hidden="true">
+            <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+          </div>
+          <div class="progress-meta">
+            <span id="progress-text" class="tabular-nums">0 / 0</span>
+            <span class="status-badge known">알아요 <strong id="stat-known">0</strong></span>
+            <span class="status-badge unknown">몰라요 <strong id="stat-unknown">0</strong></span>
+          </div>
+        </div>
+
+        <!-- 필터/덱 비어있음 안내 -->
+        <div id="filter-empty-state" class="filter-empty hidden">
+          <p id="filter-empty-message">표시할 카드가 없습니다.</p>
+          <div class="filter-empty-actions">
+            <button id="btn-reset-filter" class="btn btn-secondary" type="button">전체 카드로 돌아가기</button>
+            <button id="btn-empty-deck-add" class="btn btn-primary hidden" type="button">+ 카드 추가하기</button>
+          </div>
+        </div>
+
+        <!-- 한 바퀴 완료 요약 화면 -->
+        <div id="completion-view" class="completion-card hidden" aria-live="polite">
+          <div class="completion-badge">학습 완료</div>
+          <h2 id="completion-title">한 바퀴를 모두 확인했습니다!</h2>
+          <div class="completion-stats">
+            <div class="stat-box">
+              <span class="stat-label">정답률</span>
+              <span id="comp-accuracy" class="stat-value tabular-nums">0%</span>
+            </div>
+            <div class="stat-box known">
+              <span class="stat-label">알아요</span>
+              <span id="comp-known" class="stat-value tabular-nums">0</span>
+            </div>
+            <div class="stat-box unknown">
+              <span class="stat-label">몰라요</span>
+              <span id="comp-unknown" class="stat-value tabular-nums">0</span>
+            </div>
+          </div>
+          <div class="completion-actions">
+            <button id="btn-retry-unknown" class="btn btn-primary btn-lg hidden" type="button">
+              틀린 카드만 다시 풀기 (<span id="comp-retry-count">0</span>장)
+            </button>
+            <button id="btn-restart-shuffle" class="btn btn-secondary btn-lg" type="button">섞어서 다시 풀기</button>
+            <button id="btn-restart-all" class="btn btn-ghost btn-lg" type="button">전체 처음부터 풀기</button>
+            <button id="btn-retry-bookmarked" class="btn btn-ghost btn-lg hidden" type="button">북마크만 풀기</button>
+          </div>
+        </div>
+
+        <!-- 단일 카드 스테이지 -->
+        <div id="card-stage" class="card-stage">
+          <article id="flashcard" class="flashcard" tabindex="0" aria-label="플래시카드 (클릭 또는 Space로 뒤집기)">
+            <div class="card-top">
+              <div class="card-badges">
+                <span id="card-face-badge" class="face-badge front">앞면</span>
+                <span id="card-reverse-badge" class="reverse-badge hidden">역방향</span>
+                <span id="card-status-chip" class="card-status-chip hidden"></span>
+              </div>
+              <div class="card-top-actions">
+                <button id="btn-card-tts" class="card-icon-btn" type="button" title="음성 읽기 (V)" aria-label="현재 면 음성 읽기">🔊</button>
+                <button id="btn-card-bookmark" class="card-icon-btn" type="button" title="북마크 (B)" aria-label="북마크 토글">☆</button>
+                <button id="btn-card-edit" class="card-icon-btn" type="button" title="현재 카드 수정" aria-label="현재 카드 수정">✎</button>
+              </div>
+            </div>
+
+            <div id="card-body" class="card-body">
+              <div id="card-text" class="card-text tier-md"></div>
+            </div>
+
+            <div class="card-bottom">
+              <span id="card-hint" class="card-hint">카드 클릭 또는 Space 키로 뒷면 확인</span>
+            </div>
+          </article>
+
+          <!-- 하단 조작 & 채점 바 -->
+          <div class="study-controls">
+            <button id="btn-prev" class="btn btn-secondary control-nav" type="button" title="이전 카드 (←)">← 이전</button>
+
+            <div class="control-judge">
+              <button id="btn-unknown" class="btn btn-unknown" type="button" title="몰라요 (2 또는 X)">
+                <span class="judge-key">2</span> 몰라요
+              </button>
+              <button id="btn-flip" class="btn btn-flip" type="button" title="뒤집기 (Space)">
+                <span id="label-flip">정답 보기</span>
+              </button>
+              <button id="btn-known" class="btn btn-known" type="button" title="알아요 (1 또는 O)">
+                <span class="judge-key">1</span> 알아요
+              </button>
+            </div>
+
+            <button id="btn-next" class="btn btn-secondary control-nav" type="button" title="다음 카드 (→)">다음 →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 카드 관리 화면 -->
+      <section id="manage-view" class="manage-view hidden" aria-label="카드 관리">
+        <div class="manage-toolbar">
+          <div class="search-wrap">
+            <input id="manage-search" class="input" type="search" placeholder="앞면 또는 뒷면 내용 검색...">
+          </div>
+          <div class="manage-actions">
+            <button id="btn-manage-add-one" class="btn btn-secondary" type="button">+ 카드 1장 추가</button>
+            <button id="btn-manage-paste" class="btn btn-primary" type="button">엑셀 붙여넣기</button>
+            <button id="btn-manage-upload" class="btn btn-secondary" type="button">TXT 업로드</button>
+            <button id="btn-manage-download" class="btn btn-secondary" type="button">TXT 다운로드</button>
+          </div>
+        </div>
+
+        <div class="manage-summary-bar">
+          <span id="manage-count-info">총 0장</span>
+          <button id="btn-reset-progress" class="btn btn-ghost btn-sm" type="button">학습 기록 초기화</button>
+        </div>
+
+        <div id="card-list" class="card-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 숨겨진 TXT 파일 input -->
+  <input id="hidden-file-input" type="file" accept=".txt,.tsv,text/plain,text/tab-separated-values" class="hidden">
+
+  <!-- 모달 1: 엑셀 붙여넣기 & TXT 업로드 -->
+  <div id="import-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+    <div class="modal-backdrop" data-close-modal="import-modal"></div>
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="import-modal-title">카드 가져오기 (엑셀 붙여넣기 / TXT)</h2>
+        <button class="icon-btn" type="button" data-close-modal="import-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="field-label" for="import-mode-select">가져오기 대상</label>
+          <select id="import-mode-select" class="input">
+            <option value="new-deck">새 덱으로 만들기</option>
+            <option value="append">현재 덱에 이어서 추가</option>
+            <option value="replace">현재 덱 기존 카드 덮어쓰기</option>
+          </select>
+        </div>
+
+        <div id="import-deck-name-row" class="form-row">
+          <label class="field-label" for="import-deck-name">새 덱 이름</label>
+          <input id="import-deck-name" class="input" type="text" placeholder="예: 영단어 1강, 정보처리기사 요약">
+        </div>
+
+        <div id="txt-dropzone" class="dropzone">
+          <div class="dropzone-text">
+            <strong>.txt 파일</strong>을 여기에 끌어다 놓거나
+            <button id="btn-modal-pick-file" class="link-btn" type="button">파일 선택</button>
+          </div>
+          <span class="dropzone-sub">UTF-8 탭(TAB) 구분 텍스트 지원 · 셀 내 줄바꿈 보존</span>
+        </div>
+
+        <div class="form-row">
+          <label class="field-label" for="import-textarea">
+            엑셀 2열 복사-붙여넣기
+            <span class="field-hint">(앞면 [TAB] 뒷면 · 셀 내 줄바꿈 포함 가능)</span>
+          </label>
+          <textarea id="import-textarea" class="input textarea-code" rows="8" placeholder="엑셀에서 2개 열(앞면, 뒷면)을 드래그해 복사(Ctrl+C)한 뒤 여기에 붙여넣기(Ctrl+V) 하세요."></textarea>
+        </div>
+
+        <div id="import-preview-box" class="import-preview hidden">
+          <div class="import-preview-header">
+            <span id="import-preview-count" class="preview-count"></span>
+            <span id="import-preview-warn" class="preview-warn hidden"></span>
+          </div>
+          <div id="import-preview-list" class="preview-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="import-modal">취소</button>
+        <button id="btn-import-confirm" class="btn btn-primary" type="button" disabled>가져오기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 2: 개별 카드 추가/수정 -->
+  <div id="card-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="card-modal-title">
+    <div class="modal-backdrop" data-close-modal="card-modal"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="card-modal-title">카드 수정</h2>
+        <button class="icon-btn" type="button" data-close-modal="card-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="field-label" for="card-front-input">앞면</label>
+          <textarea id="card-front-input" class="input" rows="4" placeholder="앞면 내용을 입력하세요 (줄바꿈 가능)"></textarea>
+        </div>
+        <div class="form-row">
+          <label class="field-label" for="card-back-input">뒷면</label>
+          <textarea id="card-back-input" class="input" rows="5" placeholder="뒷면 내용을 입력하세요 (줄바꿈 가능)"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="card-modal">취소</button>
+        <button id="btn-card-save" class="btn btn-primary" type="button">저장 (Ctrl+Enter)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 3: 덱 이름 변경 -->
+  <div id="deck-rename-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
+    <div class="modal-backdrop" data-close-modal="deck-rename-modal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 id="rename-modal-title">덱 이름 변경</h2>
+        <button class="icon-btn" type="button" data-close-modal="deck-rename-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="field-label" for="deck-rename-input">덱 이름</label>
+          <input id="deck-rename-input" class="input" type="text" maxlength="60" placeholder="새 덱 이름을 입력하세요">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="deck-rename-modal">취소</button>
+        <button id="btn-deck-rename-save" class="btn btn-primary" type="button">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 4: TTS 음성 설정 -->
+  <div id="tts-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tts-modal-title">
+    <div class="modal-backdrop" data-close-modal="tts-modal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 id="tts-modal-title">음성 읽기(TTS) 설정</h2>
+        <button class="icon-btn" type="button" data-close-modal="tts-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="field-label" for="tts-lang-front">앞면 언어</label>
+          <select id="tts-lang-front" class="input">
+            <option value="auto">자동 감지 (추천)</option>
+            <option value="en-US">영어 (English)</option>
+            <option value="ko-KR">한국어</option>
+            <option value="ja-JP">일본어</option>
+            <option value="zh-CN">중국어</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label class="field-label" for="tts-lang-back">뒷면 언어</label>
+          <select id="tts-lang-back" class="input">
+            <option value="auto">자동 감지 (추천)</option>
+            <option value="ko-KR">한국어</option>
+            <option value="en-US">영어 (English)</option>
+            <option value="ja-JP">일본어</option>
+            <option value="zh-CN">중국어</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label class="field-label" for="tts-rate-select">읽기 속도</label>
+          <select id="tts-rate-select" class="input">
+            <option value="0.8">느리게 (0.8x)</option>
+            <option value="1">보통 (1.0x)</option>
+            <option value="1.2">빠르게 (1.2x)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" type="button" data-close-modal="tts-modal">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 5: 단축키 및 사용 안내 -->
+  <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-backdrop" data-close-modal="help-modal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 id="help-modal-title">단축키 &amp; 조작 가이드</h2>
+        <button class="icon-btn" type="button" data-close-modal="help-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="shortcut-list">
+          <div class="shortcut-item"><span>카드 뒤집기</span><kbd>Space</kbd> / <kbd>Enter</kbd></div>
+          <div class="shortcut-item"><span>이전 / 다음 카드</span><kbd>←</kbd> / <kbd>→</kbd></div>
+          <div class="shortcut-item"><span>알아요 (정답)</span><kbd>1</kbd> / <kbd>O</kbd></div>
+          <div class="shortcut-item"><span>몰라요 (오답)</span><kbd>2</kbd> / <kbd>X</kbd></div>
+          <div class="shortcut-item"><span>북마크 토글</span><kbd>B</kbd></div>
+          <div class="shortcut-item"><span>음성 읽기 (TTS)</span><kbd>V</kbd></div>
+          <div class="shortcut-item"><span>앞↔뒤 출제 전환</span><kbd>R</kbd></div>
+          <div class="shortcut-item"><span>랜덤 섞기</span><kbd>S</kbd></div>
+        </div>
+        <div class="mobile-gesture-note">
+          <strong>모바일 제스처:</strong> 카드를 탭하면 뒤집히고, 좌우로 스와이프하면 다음/이전 카드로 이동합니다.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" type="button" data-close-modal="help-modal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>
