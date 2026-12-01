@@ -18,6 +18,10 @@
   let filePickerMode = 'import-modal'; // 'import-modal' | 'quick-new-deck'
   let toastTimer = null;
   let justSwiped = false;
+  let lastFocusedElement = null;
+  let activeModalId = null;
+  let pendingConfirmCallback = null;
+  const MODAL_IDS = ['import-modal', 'card-modal', 'deck-rename-modal', 'tts-modal', 'help-modal', 'confirm-modal'];
 
   const dom = {};
 
@@ -51,7 +55,7 @@
       'card-modal', 'card-modal-title', 'card-front-input', 'card-back-input', 'btn-card-save',
       'deck-rename-modal', 'deck-rename-input', 'btn-deck-rename-save',
       'tts-modal', 'tts-lang-front', 'tts-lang-back', 'tts-rate-select',
-      'help-modal', 'toast'
+      'help-modal', 'confirm-modal', 'confirm-modal-title', 'confirm-message', 'btn-confirm-ok', 'toast'
     ];
     ids.forEach(function (id) {
       dom[id] = $(id);
@@ -144,26 +148,65 @@
     dom['sidebar-backdrop'].classList.add('hidden');
   }
 
+  function getModalFocusableElements(modalEl) {
+    if (!modalEl) return [];
+    const selector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.prototype.slice.call(modalEl.querySelectorAll(selector)).filter(function (item) {
+      return item.offsetParent !== null && !item.closest('.hidden');
+    });
+  }
+
   function openModal(modalId) {
     const el = dom[modalId];
     if (!el) return;
+    if (!isAnyModalOpen()) {
+      lastFocusedElement = document.activeElement;
+    }
+    activeModalId = modalId;
     el.classList.remove('hidden');
+    setTimeout(function () {
+      if (el.classList.contains('hidden')) return;
+      if (!el.contains(document.activeElement)) {
+        const focusables = getModalFocusableElements(el);
+        if (focusables.length > 0) focusables[0].focus();
+      }
+    }, 0);
   }
 
   function closeModal(modalId) {
     const el = dom[modalId];
     if (!el) return;
     el.classList.add('hidden');
+    if (modalId === 'confirm-modal') {
+      pendingConfirmCallback = null;
+    }
+    if (activeModalId === modalId) {
+      activeModalId = null;
+    }
+    if (!isAnyModalOpen() && lastFocusedElement && lastFocusedElement.isConnected && typeof lastFocusedElement.focus === 'function') {
+      const target = lastFocusedElement;
+      lastFocusedElement = null;
+      target.focus();
+    }
   }
 
   function closeAllModals() {
-    ['import-modal', 'card-modal', 'deck-rename-modal', 'tts-modal', 'help-modal'].forEach(closeModal);
+    MODAL_IDS.forEach(closeModal);
   }
 
   function isAnyModalOpen() {
-    return ['import-modal', 'card-modal', 'deck-rename-modal', 'tts-modal', 'help-modal'].some(function (id) {
-      return !dom[id].classList.contains('hidden');
+    return MODAL_IDS.some(function (id) {
+      return dom[id] && !dom[id].classList.contains('hidden');
     });
+  }
+
+  function openConfirmModal(options) {
+    const opts = options || {};
+    dom['confirm-modal-title'].textContent = opts.title || '확인';
+    dom['confirm-message'].textContent = opts.message || '';
+    dom['btn-confirm-ok'].textContent = opts.confirmText || '확인';
+    pendingConfirmCallback = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
+    openModal('confirm-modal');
   }
 
   /* =========================================================
@@ -361,7 +404,7 @@
 
     dom['label-flip'].textContent = isAnswerSide ? '질문 보기' : '정답 보기';
     dom['card-hint'].textContent = isAnswerSide
-      ? '알아요(1) 또는 몰라요(2)로 체크하거나 스와이프하세요'
+      ? '알아요(↑) 또는 몰라요(↓)로 체크하거나 스와이프하세요'
       : '카드 클릭 또는 Space 키로 정답 확인';
 
     dom['btn-prev'].disabled = safeIndex === 0;
@@ -456,11 +499,17 @@
       delBtn.title = '카드 삭제';
       delBtn.textContent = '🗑';
       delBtn.addEventListener('click', function () {
-        if (!window.confirm('이 카드를 삭제할까요?')) return;
-        Storage.deleteCard(deck, card.id);
-        persistState();
-        renderAll();
-        showToast('카드를 삭제했습니다.');
+        openConfirmModal({
+          title: '카드 삭제',
+          message: '이 카드를 삭제할까요?',
+          confirmText: '삭제',
+          onConfirm: function () {
+            Storage.deleteCard(deck, card.id);
+            persistState();
+            renderAll();
+            showToast('카드를 삭제했습니다.');
+          }
+        });
       });
 
       actions.appendChild(bmBtn);
@@ -521,13 +570,19 @@
   function handleDeleteDeck(deckId) {
     const target = state.decks.find(function (d) { return d.id === deckId; });
     if (!target) return;
-    if (!window.confirm('"' + target.name + '" 덱과 모든 카드를 삭제할까요?')) return;
 
-    TTS.stop();
-    Storage.deleteDeck(state, deckId);
-    persistState();
-    renderAll();
-    showToast('덱을 삭제했습니다.');
+    openConfirmModal({
+      title: '덱 삭제',
+      message: '"' + target.name + '" 덱과 모든 카드를 삭제할까요?',
+      confirmText: '삭제',
+      onConfirm: function () {
+        TTS.stop();
+        Storage.deleteDeck(state, deckId);
+        persistState();
+        renderAll();
+        showToast('덱을 삭제했습니다.');
+      }
+    });
   }
 
   function getCurrentCard(deck) {
@@ -1066,13 +1121,19 @@
     dom['btn-reset-progress'].addEventListener('click', function () {
       const deck = Storage.getActiveDeck(state);
       if (!deck || deck.cards.length === 0) return;
-      if (!window.confirm('이 덱의 알아요/몰라요 학습 기록을 모두 초기화할까요?')) return;
-      deck.cards.forEach(function (c) { c.status = 'unseen'; });
-      deck.session.filterMode = 'all';
-      Storage.rebuildSessionOrder(deck, { shuffle: false });
-      persistState();
-      renderAll();
-      showToast('학습 기록을 초기화했습니다.');
+      openConfirmModal({
+        title: '학습 기록 초기화',
+        message: '이 덱의 알아요/몰라요 학습 기록을 모두 초기화할까요?',
+        confirmText: '초기화',
+        onConfirm: function () {
+          deck.cards.forEach(function (c) { c.status = 'unseen'; });
+          deck.session.filterMode = 'all';
+          Storage.rebuildSessionOrder(deck, { shuffle: false });
+          persistState();
+          renderAll();
+          showToast('학습 기록을 초기화했습니다.');
+        }
+      });
     });
 
     // 가져오기 모달 & 파일 드롭존
@@ -1124,6 +1185,13 @@
       }
     });
 
+    // 인앱 확인 모달 확정 버튼
+    dom['btn-confirm-ok'].addEventListener('click', function () {
+      const cb = pendingConfirmCallback;
+      closeModal('confirm-modal');
+      if (cb) cb();
+    });
+
     // 모달 닫기 공통
     document.querySelectorAll('[data-close-modal]').forEach(function (el) {
       el.addEventListener('click', function () {
@@ -1138,6 +1206,25 @@
           closeAllModals();
         } else {
           closeSidebar();
+        }
+        return;
+      }
+
+      if (e.key === 'Tab' && isAnyModalOpen()) {
+        const modalId = activeModalId || MODAL_IDS.find(function (id) {
+          return dom[id] && !dom[id].classList.contains('hidden');
+        });
+        const focusables = getModalFocusableElements(dom[modalId]);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
         }
         return;
       }
@@ -1166,10 +1253,10 @@
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         goNext();
-      } else if (e.key === '1' || e.key === 'o' || e.key === 'O') {
+      } else if (e.key === 'ArrowUp' || e.key === 'o' || e.key === 'O') {
         e.preventDefault();
         rateCurrentCard('known');
-      } else if (e.key === '2' || e.key === 'x' || e.key === 'X') {
+      } else if (e.key === 'ArrowDown' || e.key === 'x' || e.key === 'X') {
         e.preventDefault();
         rateCurrentCard('unknown');
       } else if (e.key === 'b' || e.key === 'B') {

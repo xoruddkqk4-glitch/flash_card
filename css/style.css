@@ -1,5 +1,5 @@
 /* =========================================================
-   디자인 토큰 & 테마
+   디자인 토큰 & 테마 (WCAG AA 4.5:1+ 대비 준수)
    ========================================================= */
 :root {
   --bg-canvas: #f6f5f1;
@@ -9,30 +9,32 @@
   --bg-answer: #f0fdfa;
   --border-color: #e2dfd5;
   --border-strong: #cbc6b8;
+  --border-answer: #99d6ce;
 
   --text-primary: #1c1b18;
   --text-secondary: #5c5952;
-  --text-muted: #848077;
+  --text-muted: #5f5b53;
 
-  --accent-front: #3b5bdb;
+  --accent-front: #2f4bc4;
   --accent-front-soft: #eef2ff;
-  --accent-back: #0f766e;
+  --accent-back: #115e59;
   --accent-back-soft: #ccfbf1;
 
-  --color-known: #15803d;
+  --color-known: #166534;
   --color-known-bg: #dcfce7;
-  --color-unknown: #dc2626;
+  --color-unknown: #b91c1c;
   --color-unknown-bg: #fee2e2;
-  --color-bookmark: #d97706;
+  --color-bookmark: #92400e;
   --color-bookmark-bg: #fef3c7;
 
   --shadow-card: 0 10px 30px -12px rgba(28, 27, 24, 0.12), 0 2px 8px -2px rgba(28, 27, 24, 0.06);
   --shadow-modal: 0 24px 48px -12px rgba(28, 27, 24, 0.24);
+  --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 20px;
+  --radius-lg: 16px;
 
   --user-font-scale: 1;
-  --font-sans: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+  --font-sans: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
 }
 
 [data-theme="dark"] {
@@ -43,21 +45,22 @@
   --bg-answer: #122626;
   --border-color: #2e323c;
   --border-strong: #414756;
+  --border-answer: #1f5c55;
 
   --text-primary: #f2f1ec;
   --text-secondary: #b2b6c2;
-  --text-muted: #7f8492;
+  --text-muted: #a1a7b5;
 
   --accent-front: #6885ff;
   --accent-front-soft: #1f2947;
   --accent-back: #2dd4bf;
   --accent-back-soft: #133532;
 
-  --color-known: #4ade80;
+  --color-known: #86efac;
   --color-known-bg: #143622;
-  --color-unknown: #f87171;
+  --color-unknown: #fca5a5;
   --color-unknown-bg: #3b191c;
-  --color-bookmark: #fbbf24;
+  --color-bookmark: #fde68a;
   --color-bookmark-bg: #382b12;
 
   --shadow-card: 0 12px 32px -12px rgba(0, 0, 0, 0.55), 0 2px 10px -2px rgba(0, 0, 0, 0.35);
@@ -69,7 +72,7 @@
 [data-font-scale="xlarge"] { --user-font-scale: 1.24; }
 
 /* =========================================================
-   기본 리셋
+   기본 리셋 & 브라우저 표면 테마
    ========================================================= */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -86,6 +89,20 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background: var(--accent-front-soft);
+  color: var(--text-primary);
+}
+
+input, textarea {
+  caret-color: var(--accent-front);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
 button, input, textarea, select {
   font: inherit;
   color: inherit;
@@ -98,8 +115,7 @@ button {
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-select:focus-visible,
-.flashcard:focus-visible {
+select:focus-visible {
   outline: 2px solid var(--accent-front);
   outline-offset: 2px;
 }
@@ -143,7 +159,7 @@ select:focus-visible,
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-weight: 700;
   font-size: 1.08rem;
   letter-spacing: -0.02em;
@@ -153,12 +169,9 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--accent-front-soft);
   color: var(--accent-front);
-  font-size: 1rem;
+  font-size: 1.15rem;
+  line-height: 1;
 }
 
 .sidebar-section-label {
@@ -188,9 +201,9 @@ select:focus-visible,
   align-items: center;
   gap: 6px;
   padding: 9px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .deck-item:hover {
@@ -199,7 +212,7 @@ select:focus-visible,
 
 .deck-item.active {
   background: var(--accent-front-soft);
-  border-color: rgba(59, 91, 219, 0.25);
+  border-color: rgba(47, 75, 196, 0.25);
 }
 
 .deck-item-select {
@@ -231,7 +244,7 @@ select:focus-visible,
   display: flex;
   align-items: center;
   gap: 2px;
-  opacity: 0.65;
+  opacity: 0.72;
 }
 
 .deck-item:hover .deck-item-actions,
@@ -242,9 +255,11 @@ select:focus-visible,
 .deck-mini-btn {
   background: none;
   border: none;
+  min-width: 32px;
+  min-height: 32px;
   padding: 4px 6px;
-  border-radius: 6px;
-  font-size: 0.82rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
   color: var(--text-secondary);
 }
 
@@ -294,8 +309,28 @@ select:focus-visible,
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 8px;
   min-width: 0;
+}
+
+.menu-toggle-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+.menu-toggle-btn:hover {
+  background: var(--bg-subtle);
 }
 
 .deck-heading {
@@ -325,11 +360,11 @@ select:focus-visible,
   justify-content: center;
   gap: 6px;
   padding: 8px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   font-weight: 600;
   font-size: 0.9rem;
-  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease;
 }
 
 .btn:active:not(:disabled) {
@@ -346,8 +381,9 @@ select:focus-visible,
 }
 
 .btn-sm {
-  padding: 5px 10px;
+  padding: 6px 12px;
   font-size: 0.82rem;
+  border-radius: var(--radius-sm);
 }
 
 .btn-lg {
@@ -361,6 +397,15 @@ select:focus-visible,
 }
 
 .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn-danger {
+  background: var(--color-unknown);
+  color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
   filter: brightness(1.08);
 }
 
@@ -385,9 +430,9 @@ select:focus-visible,
 }
 
 .icon-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
   background: var(--bg-surface);
   display: inline-flex;
@@ -407,21 +452,22 @@ select:focus-visible,
   color: var(--accent-front);
   font-weight: 700;
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .segmented-control {
   display: inline-flex;
   background: var(--bg-subtle);
   padding: 3px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
 }
 
 .segmented-btn {
   background: transparent;
   border: none;
-  padding: 5px 11px;
-  border-radius: 7px;
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
   font-size: 0.84rem;
   font-weight: 600;
   color: var(--text-secondary);
@@ -459,19 +505,8 @@ select:focus-visible,
   text-align: center;
 }
 
-.empty-badge {
-  display: inline-block;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  background: var(--accent-front-soft);
-  color: var(--accent-front);
-  margin-bottom: 12px;
-}
-
 .empty-card h2 {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   font-size: 1.5rem;
   letter-spacing: -0.02em;
 }
@@ -495,22 +530,20 @@ select:focus-visible,
   background: var(--bg-canvas);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  padding: 14px 16px;
+  padding: 16px 18px;
 }
 
 .format-guide-title {
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 700;
   color: var(--text-secondary);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .format-table {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  overflow: hidden;
+  gap: 6px;
   font-size: 0.84rem;
 }
 
@@ -518,17 +551,16 @@ select:focus-visible,
   display: grid;
   grid-template-columns: 1fr 1.4fr;
   background: var(--bg-surface);
-  border-top: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
 }
 
 .format-row.format-head {
-  border-top: none;
   background: var(--bg-subtle);
   font-weight: 700;
 }
 
 .format-row > div {
-  padding: 8px 10px;
+  padding: 10px 14px;
 }
 
 .format-row > div:first-child {
@@ -560,7 +592,7 @@ select:focus-visible,
 .filter-group, .study-toggles {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -568,6 +600,7 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 36px;
   padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--border-color);
@@ -589,7 +622,7 @@ select:focus-visible,
 
 .pill-count {
   font-size: 0.78rem;
-  opacity: 0.8;
+  opacity: 0.88;
   font-variant-numeric: tabular-nums;
 }
 
@@ -597,8 +630,9 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 36px;
   padding: 6px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--bg-surface);
   font-size: 0.85rem;
@@ -634,6 +668,7 @@ select:focus-visible,
 }
 
 .progress-fill {
+  width: 0;
   height: 100%;
   background: var(--accent-front);
   border-radius: 999px;
@@ -650,7 +685,7 @@ select:focus-visible,
 }
 
 .status-badge {
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.78rem;
 }
@@ -682,7 +717,6 @@ select:focus-visible,
   max-height: 540px;
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
-  border-top: 4px solid var(--accent-front);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   display: flex;
@@ -691,12 +725,12 @@ select:focus-visible,
   cursor: pointer;
   user-select: text;
   touch-action: pan-y;
-  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+  transition: background-color 130ms ease, border-color 130ms ease, transform 130ms ease;
 }
 
 .flashcard.is-back {
   background: var(--bg-answer);
-  border-top-color: var(--accent-back);
+  border-color: var(--border-answer);
 }
 
 .flashcard.anim-reveal {
@@ -778,9 +812,9 @@ select:focus-visible,
 }
 
 .card-icon-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
   background: var(--bg-surface);
   display: inline-flex;
@@ -868,7 +902,7 @@ select:focus-visible,
 }
 
 .card-hint {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: var(--text-muted);
 }
 
@@ -910,7 +944,7 @@ select:focus-visible,
   padding: 10px 18px;
   background: var(--color-known-bg);
   color: var(--color-known);
-  border-color: rgba(21, 128, 61, 0.25);
+  border-color: rgba(22, 101, 52, 0.25);
 }
 
 .btn-known:hover {
@@ -922,7 +956,7 @@ select:focus-visible,
   padding: 10px 18px;
   background: var(--color-unknown-bg);
   color: var(--color-unknown);
-  border-color: rgba(220, 38, 38, 0.25);
+  border-color: rgba(185, 28, 28, 0.25);
 }
 
 .btn-unknown:hover {
@@ -933,10 +967,11 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  font-size: 0.74rem;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  font-size: 0.76rem;
   background: rgba(128, 128, 128, 0.16);
 }
 
@@ -960,20 +995,9 @@ select:focus-visible,
   margin-top: 14px;
 }
 
-.completion-badge {
-  display: inline-block;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--color-known-bg);
-  color: var(--color-known);
-  font-size: 0.82rem;
-  font-weight: 700;
-  margin-bottom: 10px;
-}
-
 .completion-card h2 {
-  margin: 0 0 20px;
-  font-size: 1.4rem;
+  margin: 0 0 22px;
+  font-size: 1.45rem;
 }
 
 .completion-stats {
@@ -1083,7 +1107,7 @@ select:focus-visible,
 }
 
 .manage-col-label {
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--text-muted);
   margin-bottom: 4px;
@@ -1110,7 +1134,7 @@ select:focus-visible,
 .input {
   width: 100%;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--bg-canvas);
   color: var(--text-primary);
@@ -1153,7 +1177,7 @@ select:focus-visible,
   text-align: center;
   background: var(--bg-canvas);
   margin-bottom: 14px;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .dropzone.drag-over {
@@ -1206,7 +1230,7 @@ select:focus-visible,
   gap: 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
   font-size: 0.82rem;
 }
@@ -1275,6 +1299,13 @@ select:focus-visible,
   overflow-y: auto;
 }
 
+.confirm-message {
+  margin: 0;
+  font-size: 0.96rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;
@@ -1298,8 +1329,8 @@ select:focus-visible,
 
 kbd {
   display: inline-block;
-  padding: 2px 7px;
-  border-radius: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-subtle);
   font-family: ui-monospace, monospace;
@@ -1309,8 +1340,8 @@ kbd {
 
 .mobile-gesture-note {
   margin-top: 16px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
   background: var(--bg-canvas);
   font-size: 0.84rem;
   color: var(--text-secondary);
@@ -1335,8 +1366,22 @@ kbd {
 }
 
 /* =========================================================
-   반응형 & 모션 설정
+   반응형 & 터치/모션 설정
    ========================================================= */
+@media (pointer: coarse) {
+  .icon-btn,
+  .card-icon-btn,
+  .deck-mini-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .pill-btn,
+  .tool-btn {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 900px) {
   .mobile-only {
     display: inline-flex;
@@ -1362,6 +1407,18 @@ kbd {
 
   .deck-heading {
     max-width: 180px;
+  }
+
+  .icon-btn,
+  .card-icon-btn,
+  .deck-mini-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .pill-btn,
+  .tool-btn {
+    min-height: 44px;
   }
 
   .study-view,
@@ -1394,7 +1451,7 @@ kbd {
   }
 
   .font-scale-group .segmented-btn {
-    padding: 5px 8px;
+    padding: 6px 8px;
     font-size: 0.78rem;
   }
 }

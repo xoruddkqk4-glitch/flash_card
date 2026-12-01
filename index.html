@@ -45,7 +45,7 @@
       <!-- 상단 바 -->
       <header class="topbar">
         <div class="topbar-left">
-          <button id="btn-open-sidebar" class="icon-btn mobile-only" type="button" aria-label="덱 목록 열기">☰</button>
+          <button id="btn-open-sidebar" class="menu-toggle-btn mobile-only" type="button" aria-label="덱 목록 열기">☰</button>
           <h1 id="active-deck-title" class="deck-heading">플래시카드</h1>
         </div>
 
@@ -72,7 +72,6 @@
       <!-- 1. 비어있는 초기 상태 -->
       <section id="empty-state" class="empty-state">
         <div class="empty-card">
-          <div class="empty-badge">시작하기</div>
           <h2>나만의 플래시카드 덱을 만들어 보세요</h2>
           <p class="empty-desc">
             엑셀이나 구글 시트에서 <strong>앞면 · 뒷면 2열</strong>을 복사해 그대로 붙여넣거나,
@@ -133,7 +132,7 @@
         <!-- 진행률 바 -->
         <div class="progress-row">
           <div class="progress-track" aria-hidden="true">
-            <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+            <div id="progress-fill" class="progress-fill"></div>
           </div>
           <div class="progress-meta">
             <span id="progress-text" class="tabular-nums">0 / 0</span>
@@ -153,7 +152,6 @@
 
         <!-- 한 바퀴 완료 요약 화면 -->
         <div id="completion-view" class="completion-card hidden" aria-live="polite">
-          <div class="completion-badge">학습 완료</div>
           <h2 id="completion-title">한 바퀴를 모두 확인했습니다!</h2>
           <div class="completion-stats">
             <div class="stat-box">
@@ -181,7 +179,7 @@
 
         <!-- 단일 카드 스테이지 -->
         <div id="card-stage" class="card-stage">
-          <article id="flashcard" class="flashcard" tabindex="0" aria-label="플래시카드 (클릭 또는 Space로 뒤집기)">
+          <article id="flashcard" class="flashcard" aria-label="플래시카드">
             <div class="card-top">
               <div class="card-badges">
                 <span id="card-face-badge" class="face-badge front">앞면</span>
@@ -209,14 +207,14 @@
             <button id="btn-prev" class="btn btn-secondary control-nav" type="button" title="이전 카드 (←)">← 이전</button>
 
             <div class="control-judge">
-              <button id="btn-unknown" class="btn btn-unknown" type="button" title="몰라요 (2 또는 X)">
-                <span class="judge-key">2</span> 몰라요
+              <button id="btn-unknown" class="btn btn-unknown" type="button" title="몰라요 (↓ 또는 X)">
+                <span class="judge-key">↓</span> 몰라요
               </button>
               <button id="btn-flip" class="btn btn-flip" type="button" title="뒤집기 (Space)">
                 <span id="label-flip">정답 보기</span>
               </button>
-              <button id="btn-known" class="btn btn-known" type="button" title="알아요 (1 또는 O)">
-                <span class="judge-key">1</span> 알아요
+              <button id="btn-known" class="btn btn-known" type="button" title="알아요 (↑ 또는 O)">
+                <span class="judge-key">↑</span> 알아요
               </button>
             </div>
 
@@ -408,8 +406,8 @@
         <div class="shortcut-list">
           <div class="shortcut-item"><span>카드 뒤집기</span><kbd>Space</kbd> / <kbd>Enter</kbd></div>
           <div class="shortcut-item"><span>이전 / 다음 카드</span><kbd>←</kbd> / <kbd>→</kbd></div>
-          <div class="shortcut-item"><span>알아요 (정답)</span><kbd>1</kbd> / <kbd>O</kbd></div>
-          <div class="shortcut-item"><span>몰라요 (오답)</span><kbd>2</kbd> / <kbd>X</kbd></div>
+          <div class="shortcut-item"><span>알아요 (정답)</span><kbd>↑</kbd> / <kbd>O</kbd></div>
+          <div class="shortcut-item"><span>몰라요 (오답)</span><kbd>↓</kbd> / <kbd>X</kbd></div>
           <div class="shortcut-item"><span>북마크 토글</span><kbd>B</kbd></div>
           <div class="shortcut-item"><span>음성 읽기 (TTS)</span><kbd>V</kbd></div>
           <div class="shortcut-item"><span>앞↔뒤 출제 전환</span><kbd>R</kbd></div>
@@ -421,6 +419,24 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" type="button" data-close-modal="help-modal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 6: 인앱 확인 다이얼로그 -->
+  <div id="confirm-modal" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-message">
+    <div class="modal-backdrop" data-close-modal="confirm-modal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 id="confirm-modal-title">확인</h2>
+        <button class="icon-btn" type="button" data-close-modal="confirm-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message" class="confirm-message"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="confirm-modal">취소</button>
+        <button id="btn-confirm-ok" class="btn btn-danger" type="button">확인</button>
       </div>
     </div>
   </div>
