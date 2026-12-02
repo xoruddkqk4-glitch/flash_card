@@ -51,3 +51,7 @@
 ## [2026-12-02 00:00] 업데이트 이력 (Commit ID: 1439571)
 - **수정 내용**: 알아요/몰라요 단축키를 `1`/`2`에서 `↑`/`↓` 화살표로 변경(`js/app.js`, `index.html`, `README.md`) 및 Impeccable 25대 전수 검증 리파인 반영(`css/style.css`, `index.html`, `js/app.js`, `PRODUCT.md`, `DESIGN.md`) — WCAG AA 4.5:1+ 명도 대비 상향, `.flashcard` 상단 굵은 테두리 제거, 3단계 곡률(`8/12/16px`) 통일, 모바일 `44px` 최소 터치 타깃 보장, 인앱 확인 모달(`#confirm-modal`) 및 모달 포커스 트랩/복귀 적용
 - **검증 결과**: `impeccable.cmd detect --no-advisory .` **11건 → 0건** 해소, `impeccable.cmd doctor` `No drift found`, `node --check` 4개 JS 파일 및 101개 DOM ID 매칭 전체 통과
+
+## [2026-12-02 09:07] 업데이트 이력 (Commit ID: 93d2598)
+- **수정 내용**: 채점 시 현재 카드 유지·토글 해제 및 마지막 카드 완료 진입 분리(`js/app.js`, `index.html`), 2축 시각 구분 체계 도입(앞/뒷면 무지 vs 도트 노트 패턴·점선 헤더·내부 프레임·`Q`/`A` 배지/워터마크·플립 모션 × 앞/뒷면 전체 `알아요`/`몰라요` 상태 배경색 및 경량 보조 텍스트, `css/style.css`, `DESIGN.md`), GitHub Gist 양방향 온라인 동기화 및 `?gist=` 읽기 전용 공유 링크·`FC1:` 연결 코드·세션 포함 병합 구현(`js/sync.js`, `js/storage.js`, `index.html`, `css/style.css`, `js/app.js`, `README.md`)
+- **검증 결과**: `node --check` 5개 JS 모듈 구문 오류 0건, Node CLI 단위 테스트(130개 DOM ID 매칭, `Storage.sanitizeDeck` 세션 보존, `Sync` URL/연결코드/페이로드/`merge`·`append`·`replace` 병합) 전체 통과, `impeccable.cmd detect --no-advisory .` 안티패턴 0건, `impeccable.cmd doctor` `No drift found`
