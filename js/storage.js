@@ -36,6 +36,7 @@
     return {
       version: 1,
       activeDeckId: null,
+      folders: [],
       decks: [],
       settings: {
         fontScale: 'large',
@@ -44,6 +45,17 @@
         ttsLangBack: 'auto',
         ttsRate: 1.0
       }
+    };
+  }
+
+  function sanitizeFolder(rawFolder) {
+    if (!rawFolder || typeof rawFolder !== 'object') return null;
+    const name = typeof rawFolder.name === 'string' ? rawFolder.name.trim() : '';
+    if (!name) return null;
+    return {
+      id: typeof rawFolder.id === 'string' && rawFolder.id.trim() ? rawFolder.id.trim() : generateId('folder'),
+      name: name,
+      collapsed: Boolean(rawFolder.collapsed)
     };
   }
 
@@ -114,6 +126,7 @@
     return {
       id: typeof rawDeck.id === 'string' && rawDeck.id ? rawDeck.id : generateId('deck'),
       name: typeof rawDeck.name === 'string' && rawDeck.name.trim() ? rawDeck.name.trim() : '새 덱',
+      folderId: typeof rawDeck.folderId === 'string' && rawDeck.folderId.trim() ? rawDeck.folderId.trim() : null,
       createdAt: typeof rawDeck.createdAt === 'number' ? rawDeck.createdAt : Date.now(),
       updatedAt: typeof rawDeck.updatedAt === 'number' ? rawDeck.updatedAt : Date.now(),
       cards: cards,
@@ -138,8 +151,18 @@
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return fallback;
 
+      const folders = Array.isArray(parsed.folders)
+        ? parsed.folders.map(sanitizeFolder).filter(Boolean)
+        : [];
+      const folderIdSet = new Set(folders.map(function (f) { return f.id; }));
+
       const decks = Array.isArray(parsed.decks)
-        ? parsed.decks.map(sanitizeDeck).filter(Boolean)
+        ? parsed.decks.map(sanitizeDeck).filter(Boolean).map(function (deck) {
+            if (deck.folderId && !folderIdSet.has(deck.folderId)) {
+              deck.folderId = null;
+            }
+            return deck;
+          })
         : [];
 
       let activeDeckId = typeof parsed.activeDeckId === 'string' ? parsed.activeDeckId : null;
@@ -155,6 +178,7 @@
       return {
         version: 1,
         activeDeckId: activeDeckId,
+        folders: folders,
         decks: decks,
         settings: {
           fontScale: VALID_FONT_SCALES[rawSettings.fontScale] ? rawSettings.fontScale : 'large',
@@ -247,7 +271,7 @@
     }
   }
 
-  function createDeck(state, name, parsedCards) {
+  function createDeck(state, name, parsedCards, folderId) {
     const now = Date.now();
     const cards = Array.isArray(parsedCards)
       ? parsedCards.map(function (item) {
@@ -261,9 +285,15 @@
         }).filter(function (c) { return c.front && c.back; })
       : [];
 
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    const validFolderId = typeof folderId === 'string' && folders.some(function (f) { return f.id === folderId; })
+      ? folderId
+      : null;
+
     const deck = {
       id: generateId('deck'),
       name: (name || '').trim() || '새 덱 ' + (state.decks.length + 1),
+      folderId: validFolderId,
       createdAt: now,
       updatedAt: now,
       cards: cards,
@@ -273,6 +303,153 @@
     state.decks.push(deck);
     state.activeDeckId = deck.id;
     return deck;
+  }
+
+  function createFolder(state, name) {
+    const trimmed = typeof name === 'string' ? name.trim() : '';
+    if (!trimmed) return null;
+    if (!Array.isArray(state.folders)) state.folders = [];
+    const folder = {
+      id: generateId('folder'),
+      name: trimmed,
+      collapsed: false
+    };
+    state.folders.push(folder);
+    return folder;
+  }
+
+  function renameFolder(state, folderId, newName) {
+    const trimmed = typeof newName === 'string' ? newName.trim() : '';
+    if (!trimmed || !Array.isArray(state.folders)) return false;
+    for (let i = 0; i < state.folders.length; i++) {
+      if (state.folders[i].id === folderId) {
+        state.folders[i].name = trimmed;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function deleteFolder(state, folderId) {
+    if (!Array.isArray(state.folders)) return false;
+    const idx = state.folders.findIndex(function (f) { return f.id === folderId; });
+    if (idx === -1) return false;
+    state.folders.splice(idx, 1);
+
+    const now = Date.now();
+    if (Array.isArray(state.decks)) {
+      state.decks.forEach(function (deck) {
+        if (deck.folderId === folderId) {
+          deck.folderId = null;
+          deck.updatedAt = now;
+        }
+      });
+    }
+    return true;
+  }
+
+  function toggleFolderCollapsed(state, folderId) {
+    if (!Array.isArray(state.folders)) return false;
+    for (let i = 0; i < state.folders.length; i++) {
+      if (state.folders[i].id === folderId) {
+        state.folders[i].collapsed = !state.folders[i].collapsed;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function setDeckFolder(state, deckId, folderId) {
+    if (!state || !Array.isArray(state.decks)) return false;
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    const validFolderId = typeof folderId === 'string' && folders.some(function (f) { return f.id === folderId; })
+      ? folderId
+      : null;
+
+    for (let i = 0; i < state.decks.length; i++) {
+      if (state.decks[i].id === deckId) {
+        if ((state.decks[i].folderId || null) !== validFolderId) {
+          state.decks[i].folderId = validFolderId;
+          state.decks[i].updatedAt = Date.now();
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function moveDeckByStep(state, deckId, delta) {
+    if (!state || !Array.isArray(state.decks) || (delta !== -1 && delta !== 1)) return false;
+    const currentIdx = state.decks.findIndex(function (d) { return d.id === deckId; });
+    if (currentIdx === -1) return false;
+    const targetFolderId = state.decks[currentIdx].folderId || null;
+
+    const groupIndices = [];
+    for (let i = 0; i < state.decks.length; i++) {
+      if ((state.decks[i].folderId || null) === targetFolderId) {
+        groupIndices.push(i);
+      }
+    }
+
+    const posInGroup = groupIndices.indexOf(currentIdx);
+    const swapPos = posInGroup + delta;
+    if (swapPos < 0 || swapPos >= groupIndices.length) return false;
+
+    const otherIdx = groupIndices[swapPos];
+    const tmp = state.decks[currentIdx];
+    state.decks[currentIdx] = state.decks[otherIdx];
+    state.decks[otherIdx] = tmp;
+    return true;
+  }
+
+  function moveDeckToTarget(state, draggedDeckId, targetDeckId, targetFolderId) {
+    if (!state || !Array.isArray(state.decks) || !draggedDeckId) return false;
+    const draggedIdx = state.decks.findIndex(function (d) { return d.id === draggedDeckId; });
+    if (draggedIdx === -1) return false;
+
+    if (targetDeckId && draggedDeckId === targetDeckId) return false;
+
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    const resolveFolderId = function (fid) {
+      return typeof fid === 'string' && folders.some(function (f) { return f.id === fid; }) ? fid : null;
+    };
+
+    const draggedDeck = state.decks[draggedIdx];
+
+    if (targetDeckId) {
+      const targetIdxBefore = state.decks.findIndex(function (d) { return d.id === targetDeckId; });
+      if (targetIdxBefore === -1) return false;
+      const targetDeck = state.decks[targetIdxBefore];
+      const nextFolderId = targetDeck.folderId || null;
+      const movingDown = draggedIdx < targetIdxBefore;
+
+      state.decks.splice(draggedIdx, 1);
+      const targetIdxAfter = state.decks.findIndex(function (d) { return d.id === targetDeckId; });
+      const insertIdx = movingDown ? targetIdxAfter + 1 : targetIdxAfter;
+      if ((draggedDeck.folderId || null) !== nextFolderId) {
+        draggedDeck.folderId = nextFolderId;
+        draggedDeck.updatedAt = Date.now();
+      }
+      state.decks.splice(insertIdx, 0, draggedDeck);
+      return true;
+    }
+
+    const resolvedFolder = resolveFolderId(targetFolderId);
+    state.decks.splice(draggedIdx, 1);
+    if ((draggedDeck.folderId || null) !== resolvedFolder) {
+      draggedDeck.folderId = resolvedFolder;
+      draggedDeck.updatedAt = Date.now();
+    }
+
+    let lastGroupIdx = -1;
+    for (let i = 0; i < state.decks.length; i++) {
+      if ((state.decks[i].folderId || null) === resolvedFolder) {
+        lastGroupIdx = i;
+      }
+    }
+    const insertAt = lastGroupIdx !== -1 ? lastGroupIdx + 1 : state.decks.length;
+    state.decks.splice(insertAt, 0, draggedDeck);
+    return true;
   }
 
   function renameDeck(state, deckId, newName) {
@@ -399,6 +576,191 @@
     return true;
   }
 
+  function syncSessionOrderAfterCardReorder(deck) {
+    if (!deck || !deck.session || deck.session.isShuffled) return;
+    const prevOrder = Array.isArray(deck.session.order) ? deck.session.order : [];
+    const currentCardId = prevOrder.length > 0 && deck.session.index >= 0 && deck.session.index < prevOrder.length
+      ? prevOrder[deck.session.index]
+      : null;
+
+    const newOrder = getFilteredCardIds(deck, deck.session.filterMode);
+    deck.session.order = newOrder;
+
+    if (newOrder.length === 0) {
+      deck.session.index = 0;
+      deck.session.isCompleted = false;
+    } else if (currentCardId) {
+      const nextIdx = newOrder.indexOf(currentCardId);
+      deck.session.index = nextIdx !== -1 ? nextIdx : Math.min(deck.session.index, newOrder.length - 1);
+    } else {
+      deck.session.index = Math.max(0, Math.min(deck.session.index, newOrder.length - 1));
+    }
+  }
+
+  function moveCardByStep(deck, cardId, delta) {
+    if (!deck || !Array.isArray(deck.cards) || (delta !== -1 && delta !== 1)) return false;
+    const idx = deck.cards.findIndex(function (c) { return c.id === cardId; });
+    if (idx === -1) return false;
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= deck.cards.length) return false;
+
+    const tmp = deck.cards[idx];
+    deck.cards[idx] = deck.cards[targetIdx];
+    deck.cards[targetIdx] = tmp;
+
+    syncSessionOrderAfterCardReorder(deck);
+    deck.updatedAt = Date.now();
+    return true;
+  }
+
+  function moveCardToTarget(deck, draggedCardId, targetCardId) {
+    if (!deck || !Array.isArray(deck.cards) || !draggedCardId || !targetCardId) return false;
+    if (draggedCardId === targetCardId) return false;
+    const draggedIdx = deck.cards.findIndex(function (c) { return c.id === draggedCardId; });
+    const targetIdxBefore = deck.cards.findIndex(function (c) { return c.id === targetCardId; });
+    if (draggedIdx === -1 || targetIdxBefore === -1) return false;
+
+    const movingDown = draggedIdx < targetIdxBefore;
+    const card = deck.cards.splice(draggedIdx, 1)[0];
+    const targetIdxAfter = deck.cards.findIndex(function (c) { return c.id === targetCardId; });
+    const insertIdx = movingDown ? targetIdxAfter + 1 : targetIdxAfter;
+    deck.cards.splice(insertIdx, 0, card);
+
+    syncSessionOrderAfterCardReorder(deck);
+    deck.updatedAt = Date.now();
+    return true;
+  }
+
+  function bulkUpdateCardStatus(deck, cardIds, newStatus) {
+    if (!deck || !Array.isArray(deck.cards) || !VALID_STATUSES[newStatus]) return 0;
+    const idSet = new Set(Array.isArray(cardIds) ? cardIds : []);
+    if (idSet.size === 0) return 0;
+    let count = 0;
+    deck.cards.forEach(function (card) {
+      if (idSet.has(card.id)) {
+        card.status = newStatus;
+        count++;
+      }
+    });
+    if (count > 0) deck.updatedAt = Date.now();
+    return count;
+  }
+
+  function bulkSetCardBookmark(deck, cardIds, bookmarked) {
+    if (!deck || !Array.isArray(deck.cards)) return 0;
+    const idSet = new Set(Array.isArray(cardIds) ? cardIds : []);
+    if (idSet.size === 0) return 0;
+    const nextVal = Boolean(bookmarked);
+    let count = 0;
+    deck.cards.forEach(function (card) {
+      if (idSet.has(card.id)) {
+        card.bookmarked = nextVal;
+        count++;
+      }
+    });
+    if (count > 0) deck.updatedAt = Date.now();
+    return count;
+  }
+
+  function bulkDeleteCards(deck, cardIds) {
+    if (!deck || !Array.isArray(deck.cards)) return 0;
+    const idSet = new Set(Array.isArray(cardIds) ? cardIds : []);
+    if (idSet.size === 0) return 0;
+
+    const beforeLen = deck.cards.length;
+    deck.cards = deck.cards.filter(function (c) { return !idSet.has(c.id); });
+    const removed = beforeLen - deck.cards.length;
+    if (removed === 0) return 0;
+
+    if (deck.session && Array.isArray(deck.session.order)) {
+      const prevOrder = deck.session.order;
+      const oldIndex = deck.session.index;
+      let removedBeforeIndex = 0;
+      const nextOrder = [];
+      for (let i = 0; i < prevOrder.length; i++) {
+        const id = prevOrder[i];
+        if (idSet.has(id)) {
+          if (i < oldIndex) removedBeforeIndex++;
+        } else {
+          nextOrder.push(id);
+        }
+      }
+      deck.session.order = nextOrder;
+      if (nextOrder.length === 0) {
+        deck.session.index = 0;
+        deck.session.isCompleted = false;
+        deck.session.isFlipped = false;
+      } else {
+        const shifted = Math.max(0, oldIndex - removedBeforeIndex);
+        if (shifted >= nextOrder.length) {
+          deck.session.index = nextOrder.length - 1;
+          deck.session.isFlipped = false;
+        } else {
+          deck.session.index = shifted;
+        }
+      }
+    }
+
+    deck.updatedAt = Date.now();
+    return removed;
+  }
+
+  function bulkTransferCards(state, sourceDeckId, targetDeckId, cardIds, mode) {
+    if (!state || !Array.isArray(state.decks)) return 0;
+    if (!sourceDeckId || !targetDeckId || sourceDeckId === targetDeckId) return 0;
+
+    const sourceDeck = state.decks.find(function (d) { return d.id === sourceDeckId; });
+    const targetDeck = state.decks.find(function (d) { return d.id === targetDeckId; });
+    if (!sourceDeck || !targetDeck) return 0;
+
+    const idSet = new Set(Array.isArray(cardIds) ? cardIds : []);
+    if (idSet.size === 0) return 0;
+
+    const selectedCards = sourceDeck.cards.filter(function (c) { return idSet.has(c.id); });
+    if (selectedCards.length === 0) return 0;
+
+    const copiedCards = selectedCards.map(function (c) {
+      return {
+        id: generateId('card'),
+        front: c.front,
+        back: c.back,
+        status: VALID_STATUSES[c.status] ? c.status : 'unseen',
+        bookmarked: Boolean(c.bookmarked)
+      };
+    });
+
+    targetDeck.cards = targetDeck.cards.concat(copiedCards);
+    if (targetDeck.session && targetDeck.session.filterMode === 'all') {
+      copiedCards.forEach(function (c) {
+        targetDeck.session.order.push(c.id);
+      });
+      targetDeck.session.isCompleted = false;
+    }
+    targetDeck.updatedAt = Date.now();
+
+    if (mode === 'move') {
+      bulkDeleteCards(sourceDeck, cardIds);
+    }
+
+    return copiedCards.length;
+  }
+
+  function createUndoSnapshot(state) {
+    return {
+      activeDeckId: state && state.activeDeckId ? state.activeDeckId : null,
+      folders: JSON.parse(JSON.stringify(Array.isArray(state && state.folders) ? state.folders : [])),
+      decks: JSON.parse(JSON.stringify(Array.isArray(state && state.decks) ? state.decks : []))
+    };
+  }
+
+  function restoreUndoSnapshot(state, snapshot) {
+    if (!state || !snapshot || typeof snapshot !== 'object') return false;
+    state.folders = JSON.parse(JSON.stringify(Array.isArray(snapshot.folders) ? snapshot.folders : []));
+    state.decks = JSON.parse(JSON.stringify(Array.isArray(snapshot.decks) ? snapshot.decks : []));
+    state.activeDeckId = snapshot.activeDeckId || (state.decks.length > 0 ? state.decks[0].id : null);
+    return true;
+  }
+
   function getDeckCounts(deck) {
     const counts = { total: 0, known: 0, unknown: 0, unseen: 0, bookmarked: 0 };
     if (!deck || !Array.isArray(deck.cards)) return counts;
@@ -448,10 +810,26 @@
     createDeck: createDeck,
     renameDeck: renameDeck,
     deleteDeck: deleteDeck,
+    sanitizeFolder: sanitizeFolder,
+    createFolder: createFolder,
+    renameFolder: renameFolder,
+    deleteFolder: deleteFolder,
+    toggleFolderCollapsed: toggleFolderCollapsed,
+    setDeckFolder: setDeckFolder,
+    moveDeckByStep: moveDeckByStep,
+    moveDeckToTarget: moveDeckToTarget,
     addCardsToDeck: addCardsToDeck,
     addSingleCard: addSingleCard,
     updateCard: updateCard,
     deleteCard: deleteCard,
+    moveCardByStep: moveCardByStep,
+    moveCardToTarget: moveCardToTarget,
+    bulkUpdateCardStatus: bulkUpdateCardStatus,
+    bulkSetCardBookmark: bulkSetCardBookmark,
+    bulkDeleteCards: bulkDeleteCards,
+    bulkTransferCards: bulkTransferCards,
+    createUndoSnapshot: createUndoSnapshot,
+    restoreUndoSnapshot: restoreUndoSnapshot,
     getDeckCounts: getDeckCounts,
     getRoundStats: getRoundStats,
     sanitizeDeck: sanitizeDeck

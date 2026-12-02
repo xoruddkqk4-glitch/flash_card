@@ -28,7 +28,8 @@
       </div>
 
       <div class="sidebar-actions">
-        <button id="btn-new-deck" class="btn btn-primary btn-full" type="button">+ 새 덱 만들기</button>
+        <button id="btn-new-deck" class="btn btn-primary" type="button">+ 새 덱 만들기</button>
+        <button id="btn-new-folder" class="btn btn-secondary" type="button" title="새 폴더 만들기">📁 새 폴더</button>
       </div>
 
       <div class="sidebar-section-label">내 덱 목록</div>
@@ -133,6 +134,9 @@
             <button id="btn-reverse" class="tool-btn" type="button" title="뒷면을 보고 앞면 맞추기 전환 (R)">
               <span aria-hidden="true">⇄</span> <span id="label-reverse">앞→뒤</span>
             </button>
+            <button id="btn-study-add-card" class="tool-btn" type="button" title="현재 덱에 새 카드 추가">
+              <span aria-hidden="true">+</span> 카드 추가
+            </button>
           </div>
         </div>
 
@@ -199,6 +203,7 @@
                 <button id="btn-card-tts" class="card-icon-btn" type="button" title="음성 읽기 (V)" aria-label="현재 면 음성 읽기">🔊</button>
                 <button id="btn-card-bookmark" class="card-icon-btn" type="button" title="북마크 (B)" aria-label="북마크 토글">☆</button>
                 <button id="btn-card-edit" class="card-icon-btn" type="button" title="현재 카드 수정" aria-label="현재 카드 수정">✎</button>
+                <button id="btn-card-delete" class="card-icon-btn" type="button" title="현재 카드 삭제" aria-label="현재 카드 삭제">🗑</button>
               </div>
             </div>
 
@@ -248,6 +253,42 @@
           </div>
         </div>
 
+        <div class="manage-filter-bar">
+          <div class="manage-filter-group" role="group" aria-label="관리 카드 필터">
+            <button class="pill-btn active" type="button" data-manage-filter="all">전체</button>
+            <button class="pill-btn" type="button" data-manage-filter="known">알아요</button>
+            <button class="pill-btn" type="button" data-manage-filter="unknown">몰라요</button>
+            <button class="pill-btn" type="button" data-manage-filter="unseen">미체크</button>
+            <button class="pill-btn" type="button" data-manage-filter="bookmarked">북마크</button>
+          </div>
+          <div class="manage-mode-group">
+            <button id="btn-manage-quick-edit" class="tool-btn" type="button" aria-pressed="false">✎ 빠른 편집</button>
+            <button id="btn-manage-select-mode" class="tool-btn" type="button" aria-pressed="false">☑ 일괄 선택</button>
+          </div>
+        </div>
+
+        <div id="quick-add-row" class="quick-add-row hidden">
+          <textarea id="quick-add-front" class="input quick-edit-textarea" rows="2" placeholder="새 카드 앞면..."></textarea>
+          <textarea id="quick-add-back" class="input quick-edit-textarea" rows="2" placeholder="새 카드 뒷면... (Ctrl+Enter 추가)"></textarea>
+          <button id="btn-quick-add-submit" class="btn btn-primary" type="button">+ 추가</button>
+        </div>
+
+        <div id="bulk-action-bar" class="bulk-action-bar hidden">
+          <label class="checkbox-row bulk-select-all-label" for="bulk-select-all">
+            <input id="bulk-select-all" type="checkbox">
+            <span>전체 선택 (<strong id="bulk-selected-count">0</strong>장)</span>
+          </label>
+          <div class="bulk-action-buttons">
+            <button class="btn btn-secondary btn-sm" type="button" data-bulk-status="known">알아요</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-bulk-status="unknown">몰라요</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-bulk-status="unseen">미체크</button>
+            <button id="btn-bulk-bookmark-on" class="btn btn-secondary btn-sm" type="button">★ 북마크</button>
+            <button id="btn-bulk-bookmark-off" class="btn btn-secondary btn-sm" type="button">☆ 해제</button>
+            <button id="btn-bulk-transfer" class="btn btn-secondary btn-sm" type="button">이동/복사</button>
+            <button id="btn-bulk-delete" class="btn btn-danger btn-sm" type="button">선택 삭제</button>
+          </div>
+        </div>
+
         <div class="manage-summary-bar">
           <span id="manage-count-info">총 0장</span>
           <button id="btn-reset-progress" class="btn btn-ghost btn-sm" type="button">학습 기록 초기화</button>
@@ -282,6 +323,13 @@
         <div id="import-deck-name-row" class="form-row">
           <label class="field-label" for="import-deck-name">새 덱 이름</label>
           <input id="import-deck-name" class="input" type="text" placeholder="예: 영단어 1강, 정보처리기사 요약">
+        </div>
+
+        <div id="import-deck-folder-row" class="form-row">
+          <label class="field-label" for="import-deck-folder">폴더 위치</label>
+          <select id="import-deck-folder" class="input">
+            <option value="">미분류</option>
+          </select>
         </div>
 
         <div id="txt-dropzone" class="dropzone">
@@ -340,18 +388,24 @@
     </div>
   </div>
 
-  <!-- 모달 3: 덱 이름 변경 -->
+  <!-- 모달 3: 덱 이름 · 폴더 설정 -->
   <div id="deck-rename-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
     <div class="modal-backdrop" data-close-modal="deck-rename-modal"></div>
     <div class="modal-panel modal-sm">
       <div class="modal-header">
-        <h2 id="rename-modal-title">덱 이름 변경</h2>
+        <h2 id="rename-modal-title">덱 이름 · 폴더 설정</h2>
         <button class="icon-btn" type="button" data-close-modal="deck-rename-modal" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
         <div class="form-row">
           <label class="field-label" for="deck-rename-input">덱 이름</label>
           <input id="deck-rename-input" class="input" type="text" maxlength="60" placeholder="새 덱 이름을 입력하세요">
+        </div>
+        <div class="form-row">
+          <label class="field-label" for="deck-folder-select">폴더</label>
+          <select id="deck-folder-select" class="input">
+            <option value="">미분류</option>
+          </select>
         </div>
       </div>
       <div class="modal-footer">
@@ -541,6 +595,56 @@
     </div>
   </div>
 
+  <!-- 모달 8: 폴더 생성/이름 변경 -->
+  <div id="folder-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+    <div class="modal-backdrop" data-close-modal="folder-modal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 id="folder-modal-title">새 폴더 만들기</h2>
+        <button class="icon-btn" type="button" data-close-modal="folder-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="field-label" for="folder-name-input">폴더 이름</label>
+          <input id="folder-name-input" class="input" type="text" maxlength="40" placeholder="예: 영어, 자격증, 면접 준비">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="folder-modal">취소</button>
+        <button id="btn-folder-save" class="btn btn-primary" type="button">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 9: 카드 다른 덱으로 이동/복사 -->
+  <div id="transfer-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="transfer-modal-title">
+    <div class="modal-backdrop" data-close-modal="transfer-modal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 id="transfer-modal-title">카드 이동 / 복사</h2>
+        <button class="icon-btn" type="button" data-close-modal="transfer-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="transfer-summary" class="confirm-message"></p>
+        <div class="form-row">
+          <label class="field-label" for="transfer-target-deck">대상 덱</label>
+          <select id="transfer-target-deck" class="input"></select>
+        </div>
+        <div class="form-row">
+          <label class="field-label" for="transfer-mode-select">작업 방식</label>
+          <select id="transfer-mode-select" class="input">
+            <option value="copy">복사 (현재 덱에도 유지)</option>
+            <option value="move">이동 (현재 덱에서 제거 후 이동)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="transfer-modal">취소</button>
+        <button id="btn-transfer-confirm" class="btn btn-primary" type="button">적용</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 모달 6: 인앱 확인 다이얼로그 -->
   <div id="confirm-modal" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-message">
     <div class="modal-backdrop" data-close-modal="confirm-modal"></div>
@@ -560,6 +664,9 @@
   </div>
 
   <!-- 토스트 알림 -->
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toast-message" class="toast-message"></span>
+    <button id="btn-toast-undo" class="toast-undo-btn hidden" type="button">실행 취소</button>
+  </div>
 </body>
 </html>

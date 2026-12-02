@@ -187,6 +187,7 @@
       version: 1,
       syncedAt: Date.now(),
       activeDeckId: state && typeof state.activeDeckId === 'string' ? state.activeDeckId : null,
+      folders: Array.isArray(state && state.folders) ? state.folders : [],
       decks: Array.isArray(state && state.decks) ? state.decks : []
     };
   }
@@ -201,7 +202,18 @@
       throw new Error('유효한 플래시카드 동기화 데이터 형식이 아닙니다.');
     }
 
-    const decks = parsed.decks.map(Storage.sanitizeDeck).filter(Boolean);
+    const folders = Array.isArray(parsed.folders) && typeof Storage.sanitizeFolder === 'function'
+      ? parsed.folders.map(Storage.sanitizeFolder).filter(Boolean)
+      : [];
+    const folderIdSet = new Set(folders.map(function (f) { return f.id; }));
+
+    const decks = parsed.decks.map(Storage.sanitizeDeck).filter(Boolean).map(function (d) {
+      if (d.folderId && !folderIdSet.has(d.folderId)) {
+        d.folderId = null;
+      }
+      return d;
+    });
+
     const activeDeckId = typeof parsed.activeDeckId === 'string' && decks.some(function (d) { return d.id === parsed.activeDeckId; })
       ? parsed.activeDeckId
       : (decks.length > 0 ? decks[0].id : null);
@@ -211,8 +223,16 @@
       version: 1,
       syncedAt: Number.isFinite(syncedAt) && syncedAt > 0 ? syncedAt : Date.now(),
       activeDeckId: activeDeckId,
+      folders: folders,
       decks: decks
     };
+  }
+
+  function cloneFolderSanitized(rawFolder) {
+    const Storage = getStorage();
+    if (typeof Storage.sanitizeFolder !== 'function') return null;
+    const copy = JSON.parse(JSON.stringify(rawFolder));
+    return Storage.sanitizeFolder(copy);
   }
 
   function cloneDeckSanitized(rawDeck) {
@@ -224,24 +244,35 @@
   function mergeRemoteDecks(localState, remotePayload, strategy) {
     const Storage = getStorage();
     const mode = strategy === 'append' || strategy === 'replace' ? strategy : 'merge';
+    const remoteFolders = (Array.isArray(remotePayload && remotePayload.folders) ? remotePayload.folders : [])
+      .map(cloneFolderSanitized)
+      .filter(Boolean);
     const remoteDecks = (Array.isArray(remotePayload && remotePayload.decks) ? remotePayload.decks : [])
       .map(cloneDeckSanitized)
       .filter(Boolean);
 
+    if (!Array.isArray(localState.folders)) {
+      localState.folders = [];
+    }
     if (!Array.isArray(localState.decks)) {
       localState.decks = [];
     }
 
     if (mode === 'replace') {
-      localState.decks = remoteDecks;
+      localState.folders = remoteFolders;
+      const folderSet = new Set(remoteFolders.map(function (f) { return f.id; }));
+      localState.decks = remoteDecks.map(function (d) {
+        if (d.folderId && !folderSet.has(d.folderId)) d.folderId = null;
+        return d;
+      });
       const remoteActive = remotePayload && remotePayload.activeDeckId;
-      if (remoteActive && remoteDecks.some(function (d) { return d.id === remoteActive; })) {
+      if (remoteActive && localState.decks.some(function (d) { return d.id === remoteActive; })) {
         localState.activeDeckId = remoteActive;
       } else {
-        localState.activeDeckId = remoteDecks.length > 0 ? remoteDecks[0].id : null;
+        localState.activeDeckId = localState.decks.length > 0 ? localState.decks[0].id : null;
       }
       return {
-        added: remoteDecks.length,
+        added: localState.decks.length,
         updated: 0,
         keptLocal: 0,
         total: localState.decks.length
@@ -250,10 +281,14 @@
 
     if (mode === 'append') {
       const existingNames = new Set(localState.decks.map(function (d) { return d.name; }));
+      const localFolderSet = new Set(localState.folders.map(function (f) { return f.id; }));
       let firstAddedId = null;
 
       remoteDecks.forEach(function (rDeck) {
         rDeck.id = Storage.generateId('deck');
+        if (rDeck.folderId && !localFolderSet.has(rDeck.folderId)) {
+          rDeck.folderId = null;
+        }
         if (existingNames.has(rDeck.name)) {
           rDeck.name = rDeck.name + ' (온라인)';
         }
@@ -274,6 +309,21 @@
     }
 
     // mode === 'merge'
+    const folderMap = new Map();
+    localState.folders.forEach(function (f, idx) {
+      folderMap.set(f.id, idx);
+    });
+    remoteFolders.forEach(function (rFolder) {
+      if (folderMap.has(rFolder.id)) {
+        const idx = folderMap.get(rFolder.id);
+        localState.folders[idx].name = rFolder.name;
+      } else {
+        localState.folders.push(rFolder);
+        folderMap.set(rFolder.id, localState.folders.length - 1);
+      }
+    });
+    const mergedFolderSet = new Set(localState.folders.map(function (f) { return f.id; }));
+
     const localMap = new Map();
     let maxLocalUpdatedAt = 0;
     localState.decks.forEach(function (d, idx) {
@@ -289,6 +339,9 @@
     const remoteMatchedIds = new Set();
 
     remoteDecks.forEach(function (rDeck) {
+      if (rDeck.folderId && !mergedFolderSet.has(rDeck.folderId)) {
+        rDeck.folderId = null;
+      }
       if (localMap.has(rDeck.id)) {
         remoteMatchedIds.add(rDeck.id);
         const idx = localMap.get(rDeck.id);
@@ -307,6 +360,9 @@
     });
 
     localState.decks.forEach(function (d) {
+      if (d.folderId && !mergedFolderSet.has(d.folderId)) {
+        d.folderId = null;
+      }
       if (!remoteMatchedIds.has(d.id) && !remoteDecks.some(function (rd) { return rd.id === d.id; })) {
         keptLocal++;
       }
