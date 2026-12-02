@@ -9,6 +9,7 @@
   <script src="js/parser.js" defer></script>
   <script src="js/storage.js" defer></script>
   <script src="js/tts.js" defer></script>
+  <script src="js/sync.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -63,6 +64,7 @@
             <button class="segmented-btn" type="button" data-font-scale="xlarge" title="글씨 아주 크게">아주 크게</button>
           </div>
 
+          <button id="btn-sync" class="icon-btn sync-trigger-btn" type="button" title="온라인 동기화 (GitHub Gist)" aria-label="온라인 동기화">☁</button>
           <button id="btn-tts-settings" class="icon-btn" type="button" title="음성(TTS) 설정" aria-label="음성(TTS) 설정">🔊</button>
           <button id="btn-help" class="icon-btn" type="button" title="단축키 및 사용 안내 (?)" aria-label="단축키 도움말">?</button>
           <button id="btn-theme-toggle" class="icon-btn" type="button" title="테마 전환" aria-label="라이트/다크 테마 전환">🌙</button>
@@ -81,6 +83,7 @@
           <div class="empty-cta">
             <button id="btn-empty-paste" class="btn btn-primary btn-lg" type="button">+ 엑셀 붙여넣기로 시작</button>
             <button id="btn-empty-upload" class="btn btn-secondary btn-lg" type="button">TXT 파일 업로드</button>
+            <button id="btn-empty-sync" class="btn btn-secondary btn-lg" type="button">☁ 온라인 덱 불러오기</button>
           </div>
 
           <div class="format-guide">
@@ -174,15 +177,17 @@
             <button id="btn-restart-shuffle" class="btn btn-secondary btn-lg" type="button">섞어서 다시 풀기</button>
             <button id="btn-restart-all" class="btn btn-ghost btn-lg" type="button">전체 처음부터 풀기</button>
             <button id="btn-retry-bookmarked" class="btn btn-ghost btn-lg hidden" type="button">북마크만 풀기</button>
+            <button id="btn-back-to-last" class="btn btn-ghost btn-lg" type="button">← 마지막 카드로 돌아가기</button>
           </div>
         </div>
 
         <!-- 단일 카드 스테이지 -->
         <div id="card-stage" class="card-stage">
-          <article id="flashcard" class="flashcard" aria-label="플래시카드">
+          <article id="flashcard" class="flashcard" data-status="unseen" aria-label="플래시카드">
+            <span id="card-watermark" class="card-watermark" data-letter="Q" aria-hidden="true"></span>
             <div class="card-top">
               <div class="card-badges">
-                <span id="card-face-badge" class="face-badge front">앞면</span>
+                <span id="card-face-badge" class="face-badge front">Q · 앞면</span>
                 <span id="card-reverse-badge" class="reverse-badge hidden">역방향</span>
                 <span id="card-status-chip" class="card-status-chip hidden"></span>
               </div>
@@ -207,18 +212,20 @@
             <button id="btn-prev" class="btn btn-secondary control-nav" type="button" title="이전 카드 (←)">← 이전</button>
 
             <div class="control-judge">
-              <button id="btn-unknown" class="btn btn-unknown" type="button" title="몰라요 (↓ 또는 X)">
+              <button id="btn-unknown" class="btn btn-unknown" type="button" title="몰라요 체크/해제 (↓ 또는 X)" aria-pressed="false">
                 <span class="judge-key">↓</span> 몰라요
               </button>
               <button id="btn-flip" class="btn btn-flip" type="button" title="뒤집기 (Space)">
                 <span id="label-flip">정답 보기</span>
               </button>
-              <button id="btn-known" class="btn btn-known" type="button" title="알아요 (↑ 또는 O)">
+              <button id="btn-known" class="btn btn-known" type="button" title="알아요 체크/해제 (↑ 또는 O)" aria-pressed="false">
                 <span class="judge-key">↑</span> 알아요
               </button>
             </div>
 
-            <button id="btn-next" class="btn btn-secondary control-nav" type="button" title="다음 카드 (→)">다음 →</button>
+            <button id="btn-next" class="btn btn-secondary control-nav" type="button" title="다음 카드 (→)">
+              <span id="label-next">다음 →</span>
+            </button>
           </div>
         </div>
       </section>
@@ -405,9 +412,9 @@
       <div class="modal-body">
         <div class="shortcut-list">
           <div class="shortcut-item"><span>카드 뒤집기</span><kbd>Space</kbd> / <kbd>Enter</kbd></div>
-          <div class="shortcut-item"><span>이전 / 다음 카드</span><kbd>←</kbd> / <kbd>→</kbd></div>
-          <div class="shortcut-item"><span>알아요 (정답)</span><kbd>↑</kbd> / <kbd>O</kbd></div>
-          <div class="shortcut-item"><span>몰라요 (오답)</span><kbd>↓</kbd> / <kbd>X</kbd></div>
+          <div class="shortcut-item"><span>이전 / 다음 카드 <span class="shortcut-sub">(마지막에서 완료)</span></span><kbd>←</kbd> / <kbd>→</kbd></div>
+          <div class="shortcut-item"><span>알아요 체크/해제 <span class="shortcut-sub">(이동 안 함)</span></span><kbd>↑</kbd> / <kbd>O</kbd></div>
+          <div class="shortcut-item"><span>몰라요 체크/해제 <span class="shortcut-sub">(이동 안 함)</span></span><kbd>↓</kbd> / <kbd>X</kbd></div>
           <div class="shortcut-item"><span>북마크 토글</span><kbd>B</kbd></div>
           <div class="shortcut-item"><span>음성 읽기 (TTS)</span><kbd>V</kbd></div>
           <div class="shortcut-item"><span>앞↔뒤 출제 전환</span><kbd>R</kbd></div>
@@ -419,6 +426,113 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" type="button" data-close-modal="help-modal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 7: 온라인 동기화 (GitHub Gist) -->
+  <div id="sync-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+    <div class="modal-backdrop" data-close-modal="sync-modal"></div>
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="sync-modal-title">☁ 온라인 동기화 (GitHub Gist)</h2>
+        <button class="icon-btn" type="button" data-close-modal="sync-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="segmented-control sync-tabs" role="tablist" aria-label="동기화 모드">
+          <button id="sync-tab-cloud" class="segmented-btn active" type="button" role="tab" aria-selected="true">내 클라우드 동기화 (양방향)</button>
+          <button id="sync-tab-pull" class="segmented-btn" type="button" role="tab" aria-selected="false">공유 링크 · ID로 불러오기</button>
+        </div>
+
+        <!-- 탭 1: 클라우드 양방향 동기화 -->
+        <div id="sync-panel-cloud" class="sync-panel">
+          <div id="sync-status-box" class="sync-status-box">
+            <div id="sync-status-text" class="sync-status-text">연결되지 않음 — 토큰을 입력해 내 GitHub Gist에 덱을 저장하세요.</div>
+            <div id="sync-last-time" class="sync-last-time"></div>
+          </div>
+
+          <div class="form-row">
+            <label class="field-label" for="sync-token-input">
+              GitHub 개인 액세스 토큰 (PAT · <code>gist</code> 권한)
+              <a class="field-link" href="https://github.com/settings/tokens/new?scopes=gist&description=Flashcard+WebApp" target="_blank" rel="noopener noreferrer">토큰 발급 열기 ↗</a>
+            </label>
+            <input id="sync-token-input" class="input" type="password" autocomplete="off" placeholder="ghp_... 또는 github_pat_...">
+          </div>
+
+          <div class="form-row">
+            <label class="field-label" for="sync-gist-id-input">
+              Gist ID <span class="field-hint">(처음 올릴 때는 비워두면 비밀 Gist가 자동 생성됩니다)</span>
+            </label>
+            <input id="sync-gist-id-input" class="input" type="text" placeholder="예: a1b2c3d4e5f6... 또는 Gist URL">
+          </div>
+
+          <div class="form-row">
+            <label class="checkbox-row" for="sync-auto-toggle">
+              <input id="sync-auto-toggle" type="checkbox">
+              <span>카드 수정·채점 후 자동으로 클라우드에 저장 (2.5초 후 업로드)</span>
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label class="field-label" for="sync-merge-strategy">불러오기 방식</label>
+            <select id="sync-merge-strategy" class="input">
+              <option value="merge">스마트 병합 (추천 — 최신 수정 덱 반영 · 로컬 덱 보존)</option>
+              <option value="append">새 덱으로 추가 (기존 덱 유지)</option>
+              <option value="replace">온라인 덱으로 전체 덮어쓰기</option>
+            </select>
+          </div>
+
+          <div class="sync-actions-row">
+            <button id="btn-sync-push" class="btn btn-primary" type="button">☁ 클라우드에 올리기 (저장)</button>
+            <button id="btn-sync-pull" class="btn btn-secondary" type="button">⬇ 클라우드에서 불러오기</button>
+            <button id="btn-sync-disconnect" class="btn btn-ghost danger-text" type="button">연결 해제</button>
+          </div>
+
+          <div class="sync-share-box">
+            <div class="field-label">다른 기기 연결하기</div>
+            <div class="sync-actions-row">
+              <button id="btn-copy-share-url" class="btn btn-secondary btn-sm" type="button">🔗 읽기 전용 공유 링크 복사 (?gist=)</button>
+              <button id="btn-copy-connect-code" class="btn btn-secondary btn-sm" type="button">🔑 양방향 연결 코드 복사</button>
+            </div>
+            <p class="sync-security-note">
+              <strong>보안 안내:</strong> 양방향 연결 코드에는 비밀 토큰이 포함되므로 본인 기기 간 전달에만 사용하고 타인이나 공용 채팅에 공유하지 마세요.
+            </p>
+            <div class="sync-connect-row">
+              <input id="sync-connect-code-input" class="input" type="text" placeholder="다른 기기에서 복사한 연결 코드(FC1:...) 붙여넣기">
+              <button id="btn-apply-connect-code" class="btn btn-secondary" type="button">코드 적용</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 탭 2: 토큰 없는 읽기 전용 불러오기 -->
+        <div id="sync-panel-pull" class="sync-panel hidden">
+          <p class="empty-desc">
+            공유받은 <strong>Gist ID</strong> 또는 <code>?gist=...</code> 링크를 입력하면 GitHub 로그인·토큰 없이도 온라인 카드덱을 바로 불러올 수 있습니다.
+          </p>
+
+          <div class="form-row">
+            <label class="field-label" for="sync-quick-gist-input">Gist ID 또는 공유 URL</label>
+            <input id="sync-quick-gist-input" class="input" type="text" placeholder="Gist ID 또는 https://...?gist=... 전체 주소">
+          </div>
+
+          <div class="form-row">
+            <label class="field-label" for="sync-quick-strategy">가져오기 방식</label>
+            <select id="sync-quick-strategy" class="input">
+              <option value="merge">스마트 병합 (추천 — 최신 수정 덱 반영 · 로컬 덱 보존)</option>
+              <option value="append">새 덱으로 추가 (기존 덱 유지)</option>
+              <option value="replace">온라인 덱으로 전체 덮어쓰기</option>
+            </select>
+          </div>
+
+          <div id="sync-quick-status" class="sync-quick-status hidden"></div>
+
+          <div class="sync-actions-row">
+            <button id="btn-sync-quick-pull" class="btn btn-primary" type="button">⬇ 온라인 덱 불러오기</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="sync-modal">닫기</button>
       </div>
     </div>
   </div>

@@ -453,7 +453,8 @@
     updateCard: updateCard,
     deleteCard: deleteCard,
     getDeckCounts: getDeckCounts,
-    getRoundStats: getRoundStats
+    getRoundStats: getRoundStats,
+    sanitizeDeck: sanitizeDeck
   };
 
   if (typeof module !== 'undefined' && module.exports) {

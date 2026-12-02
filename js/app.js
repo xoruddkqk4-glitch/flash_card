@@ -8,8 +8,13 @@
   const Parser = App.Parser;
   const Storage = App.Storage;
   const TTS = App.TTS;
+  const Sync = App.Sync;
 
   let state = null;
+  let syncConfig = null;
+  let autoSyncTimer = null;
+  let syncBusy = false;
+  let currentSyncTab = 'cloud';
   let currentTab = 'study'; // 'study' | 'manage'
   let searchQuery = '';
   let parsedImportResult = { cards: [], skippedRows: 0, extraColumnRows: 0 };
@@ -21,7 +26,7 @@
   let lastFocusedElement = null;
   let activeModalId = null;
   let pendingConfirmCallback = null;
-  const MODAL_IDS = ['import-modal', 'card-modal', 'deck-rename-modal', 'tts-modal', 'help-modal', 'confirm-modal'];
+  const MODAL_IDS = ['import-modal', 'card-modal', 'deck-rename-modal', 'tts-modal', 'help-modal', 'sync-modal', 'confirm-modal'];
 
   const dom = {};
 
@@ -34,18 +39,18 @@
       'sidebar-backdrop', 'deck-sidebar', 'btn-close-sidebar', 'btn-open-sidebar',
       'btn-new-deck', 'deck-list', 'btn-sidebar-upload-txt', 'active-deck-title',
       'view-tabs', 'tab-study', 'tab-manage', 'font-scale-control',
-      'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
-      'empty-state', 'btn-empty-paste', 'btn-empty-upload',
+      'btn-sync', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
+      'empty-state', 'btn-empty-paste', 'btn-empty-upload', 'btn-empty-sync',
       'study-view', 'count-all', 'count-unknown', 'count-bookmarked',
       'btn-shuffle', 'label-shuffle', 'btn-reverse', 'label-reverse',
       'progress-fill', 'progress-text', 'stat-known', 'stat-unknown',
       'filter-empty-state', 'filter-empty-message', 'btn-reset-filter', 'btn-empty-deck-add',
       'completion-view', 'completion-title', 'comp-accuracy', 'comp-known', 'comp-unknown',
-      'btn-retry-unknown', 'comp-retry-count', 'btn-restart-shuffle', 'btn-restart-all', 'btn-retry-bookmarked',
-      'card-stage', 'flashcard', 'card-face-badge', 'card-reverse-badge', 'card-status-chip',
+      'btn-retry-unknown', 'comp-retry-count', 'btn-restart-shuffle', 'btn-restart-all', 'btn-retry-bookmarked', 'btn-back-to-last',
+      'card-stage', 'flashcard', 'card-watermark', 'card-face-badge', 'card-reverse-badge', 'card-status-chip',
       'btn-card-tts', 'btn-card-bookmark', 'btn-card-edit',
       'card-body', 'card-text', 'card-hint',
-      'btn-prev', 'btn-unknown', 'btn-flip', 'label-flip', 'btn-known', 'btn-next',
+      'btn-prev', 'btn-unknown', 'btn-flip', 'label-flip', 'btn-known', 'btn-next', 'label-next',
       'manage-view', 'manage-search', 'btn-manage-add-one', 'btn-manage-paste',
       'btn-manage-upload', 'btn-manage-download', 'manage-count-info', 'btn-reset-progress', 'card-list',
       'hidden-file-input',
@@ -55,7 +60,15 @@
       'card-modal', 'card-modal-title', 'card-front-input', 'card-back-input', 'btn-card-save',
       'deck-rename-modal', 'deck-rename-input', 'btn-deck-rename-save',
       'tts-modal', 'tts-lang-front', 'tts-lang-back', 'tts-rate-select',
-      'help-modal', 'confirm-modal', 'confirm-modal-title', 'confirm-message', 'btn-confirm-ok', 'toast'
+      'help-modal',
+      'sync-modal', 'sync-modal-title', 'sync-tab-cloud', 'sync-tab-pull',
+      'sync-panel-cloud', 'sync-panel-pull',
+      'sync-status-box', 'sync-status-text', 'sync-last-time',
+      'sync-token-input', 'sync-gist-id-input', 'sync-auto-toggle', 'sync-merge-strategy',
+      'btn-sync-push', 'btn-sync-pull', 'btn-sync-disconnect',
+      'btn-copy-share-url', 'btn-copy-connect-code', 'sync-connect-code-input', 'btn-apply-connect-code',
+      'sync-quick-gist-input', 'sync-quick-strategy', 'sync-quick-status', 'btn-sync-quick-pull',
+      'confirm-modal', 'confirm-modal-title', 'confirm-message', 'btn-confirm-ok', 'toast'
     ];
     ids.forEach(function (id) {
       dom[id] = $(id);
@@ -72,10 +85,15 @@
     }, 2400);
   }
 
-  function persistState() {
+  function persistState(options) {
     const res = Storage.saveState(state);
     if (!res.ok) {
       showToast('브라우저 저장 공간에 저장하지 못했습니다.');
+    }
+    if (!(options && options.skipAutoSync)) {
+      if (Sync && syncConfig && syncConfig.autoSync && syncConfig.token && syncConfig.gistId) {
+        scheduleAutoSync();
+      }
     }
   }
 
@@ -131,11 +149,11 @@
     return { tierClass: tierClass, multilineLeft: multilineLeft };
   }
 
-  function triggerCardAnimation() {
+  function triggerCardAnimation(kind) {
     const el = dom['flashcard'];
-    el.classList.remove('anim-reveal');
+    el.classList.remove('anim-reveal', 'anim-flip');
     void el.offsetWidth;
-    el.classList.add('anim-reveal');
+    el.classList.add(kind === 'flip' ? 'anim-flip' : 'anim-reveal');
   }
 
   function openSidebar() {
@@ -374,21 +392,31 @@
     const showingBackData = session.reverseMode ? !session.isFlipped : session.isFlipped;
     const visibleText = showingBackData ? card.back : card.front;
     const isAnswerSide = session.isFlipped;
+    const isLast = safeIndex >= orderLen - 1;
+    const status = card.status || 'unseen';
 
+    dom['flashcard'].setAttribute('data-status', status);
     dom['flashcard'].classList.toggle('is-back', isAnswerSide);
-    dom['card-face-badge'].textContent = showingBackData ? '뒷면' : '앞면';
+    dom['card-face-badge'].textContent = (isAnswerSide ? 'A · ' : 'Q · ') + (showingBackData ? '뒷면' : '앞면');
     dom['card-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
+    dom['card-watermark'].setAttribute('data-letter', isAnswerSide ? 'A' : 'Q');
     dom['card-reverse-badge'].classList.toggle('hidden', !session.reverseMode);
 
-    if (card.status === 'known') {
-      dom['card-status-chip'].textContent = '알아요';
+    if (status === 'known') {
+      dom['card-status-chip'].textContent = '✓ 알아요';
       dom['card-status-chip'].className = 'card-status-chip known';
-    } else if (card.status === 'unknown') {
-      dom['card-status-chip'].textContent = '몰라요';
+    } else if (status === 'unknown') {
+      dom['card-status-chip'].textContent = '✕ 몰라요';
       dom['card-status-chip'].className = 'card-status-chip unknown';
     } else {
+      dom['card-status-chip'].textContent = '';
       dom['card-status-chip'].className = 'card-status-chip hidden';
     }
+
+    dom['btn-known'].classList.toggle('is-active', status === 'known');
+    dom['btn-known'].setAttribute('aria-pressed', String(status === 'known'));
+    dom['btn-unknown'].classList.toggle('is-active', status === 'unknown');
+    dom['btn-unknown'].setAttribute('aria-pressed', String(status === 'unknown'));
 
     dom['btn-card-bookmark'].textContent = card.bookmarked ? '★' : '☆';
     dom['btn-card-bookmark'].classList.toggle('bookmarked', card.bookmarked);
@@ -403,12 +431,18 @@
     dom['card-body'].classList.toggle('align-top', typo.tierClass === 'tier-xl' || typo.multilineLeft);
 
     dom['label-flip'].textContent = isAnswerSide ? '질문 보기' : '정답 보기';
-    dom['card-hint'].textContent = isAnswerSide
-      ? '알아요(↑) 또는 몰라요(↓)로 체크하거나 스와이프하세요'
-      : '카드 클릭 또는 Space 키로 정답 확인';
+    if (isAnswerSide) {
+      dom['card-hint'].textContent = isLast
+        ? '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 완료 요약 보기'
+        : '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 다음 카드 이동';
+    } else {
+      dom['card-hint'].textContent = '카드 클릭 또는 Space 키로 정답 확인';
+    }
 
     dom['btn-prev'].disabled = safeIndex === 0;
-    dom['btn-next'].disabled = safeIndex >= orderLen - 1;
+    dom['btn-next'].disabled = false;
+    dom['label-next'].textContent = isLast ? '완료 보기 →' : '다음 →';
+    dom['btn-next'].title = isLast ? '한 바퀴 완료 요약 보기 (→)' : '다음 카드 (→)';
   }
 
   function renderManageView(deck) {
@@ -480,6 +514,7 @@
       bmBtn.textContent = card.bookmarked ? '★' : '☆';
       bmBtn.addEventListener('click', function () {
         card.bookmarked = !card.bookmarked;
+        deck.updatedAt = Date.now();
         persistState();
         renderAll();
       });
@@ -598,32 +633,54 @@
     if (!deck || currentTab !== 'study' || deck.session.order.length === 0 || deck.session.isCompleted) return;
     TTS.stop();
     deck.session.isFlipped = !deck.session.isFlipped;
+    deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
-    triggerCardAnimation();
+    triggerCardAnimation('flip');
   }
 
   function goPrev() {
     const deck = Storage.getActiveDeck(state);
-    if (!deck || currentTab !== 'study' || deck.session.index <= 0 || deck.session.isCompleted) return;
+    if (!deck || currentTab !== 'study' || deck.session.order.length === 0) return;
+    if (deck.session.isCompleted) {
+      TTS.stop();
+      deck.session.isCompleted = false;
+      deck.session.isFlipped = false;
+      deck.session.index = deck.session.order.length - 1;
+      deck.updatedAt = Date.now();
+      persistState();
+      renderAll();
+      triggerCardAnimation('reveal');
+      return;
+    }
+    if (deck.session.index <= 0) return;
     TTS.stop();
     deck.session.index--;
     deck.session.isFlipped = false;
+    deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
-    triggerCardAnimation();
+    triggerCardAnimation('reveal');
   }
 
   function goNext() {
     const deck = Storage.getActiveDeck(state);
-    if (!deck || currentTab !== 'study' || deck.session.isCompleted) return;
-    if (deck.session.index >= deck.session.order.length - 1) return;
+    if (!deck || currentTab !== 'study' || deck.session.isCompleted || deck.session.order.length === 0) return;
     TTS.stop();
+    if (deck.session.index >= deck.session.order.length - 1) {
+      deck.session.isCompleted = true;
+      deck.session.isFlipped = false;
+      deck.updatedAt = Date.now();
+      persistState();
+      renderAll();
+      return;
+    }
     deck.session.index++;
     deck.session.isFlipped = false;
+    deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
-    triggerCardAnimation();
+    triggerCardAnimation('reveal');
   }
 
   function rateCurrentCard(newStatus) {
@@ -631,18 +688,8 @@
     const card = getCurrentCard(deck);
     if (!card) return;
 
-    TTS.stop();
-    card.status = newStatus;
+    card.status = card.status === newStatus ? 'unseen' : newStatus;
     deck.updatedAt = Date.now();
-
-    if (deck.session.index >= deck.session.order.length - 1) {
-      deck.session.isCompleted = true;
-      deck.session.isFlipped = false;
-    } else {
-      deck.session.index++;
-      deck.session.isFlipped = false;
-      triggerCardAnimation();
-    }
 
     persistState();
     renderAll();
@@ -653,6 +700,7 @@
     const card = getCurrentCard(deck);
     if (!card) return;
     card.bookmarked = !card.bookmarked;
+    deck.updatedAt = Date.now();
     persistState();
     renderAll();
   }
@@ -689,9 +737,10 @@
       Storage.rebuildSessionOrder(deck, { shuffle: true });
       showToast('카드를 무작위로 섞었습니다.');
     }
+    deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
-    triggerCardAnimation();
+    triggerCardAnimation('reveal');
   }
 
   function toggleReverse() {
@@ -700,9 +749,10 @@
     TTS.stop();
     deck.session.reverseMode = !deck.session.reverseMode;
     deck.session.isFlipped = false;
+    deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
-    triggerCardAnimation();
+    triggerCardAnimation('flip');
     showToast(deck.session.reverseMode ? '뒤→앞(역방향) 모드로 전환했습니다.' : '앞→뒤 모드로 전환했습니다.');
   }
 
@@ -712,6 +762,7 @@
     TTS.stop();
     deck.session.filterMode = mode;
     Storage.rebuildSessionOrder(deck, { shuffle: Boolean(shouldShuffle) });
+    deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
   }
@@ -950,6 +1001,329 @@
   }
 
   /* =========================================================
+     온라인 동기화 (GitHub Gist)
+     ========================================================= */
+  function formatSyncTime(ts) {
+    if (!ts || !Number.isFinite(Number(ts))) return '';
+    try {
+      return new Date(Number(ts)).toLocaleString('ko-KR');
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function setSyncQuickStatus(msg, isError) {
+    const el = dom['sync-quick-status'];
+    if (!el) return;
+    if (!msg) {
+      el.textContent = '';
+      el.className = 'sync-quick-status hidden';
+      return;
+    }
+    el.textContent = msg;
+    el.className = 'sync-quick-status' + (isError ? ' is-error' : '');
+  }
+
+  function updateSyncUI() {
+    if (!Sync) return;
+    syncConfig = syncConfig || Sync.loadConfig();
+    const isConnected = Boolean(syncConfig.token && syncConfig.gistId);
+
+    if (dom['btn-sync']) {
+      dom['btn-sync'].classList.toggle('is-connected', isConnected && !syncBusy);
+      dom['btn-sync'].classList.toggle('is-syncing', syncBusy);
+    }
+
+    if (dom['sync-status-box']) {
+      dom['sync-status-box'].classList.toggle('is-connected', isConnected);
+    }
+
+    if (dom['sync-status-text']) {
+      if (syncBusy) {
+        dom['sync-status-text'].textContent = '동기화 처리 중...';
+      } else if (isConnected) {
+        dom['sync-status-text'].textContent = '연결됨 · Gist ID: ' + syncConfig.gistId;
+      } else if (syncConfig.token) {
+        dom['sync-status-text'].textContent = '토큰 입력됨 — "클라우드에 올리기"를 누르면 Gist가 자동 생성됩니다.';
+      } else {
+        dom['sync-status-text'].textContent = '연결되지 않음 — 토큰을 입력해 내 GitHub Gist에 덱을 저장하세요.';
+      }
+    }
+
+    if (dom['sync-last-time']) {
+      const formatted = formatSyncTime(syncConfig.lastSyncedAt);
+      dom['sync-last-time'].textContent = formatted ? '최근 동기화: ' + formatted : '';
+    }
+
+    if (dom['sync-token-input']) dom['sync-token-input'].value = syncConfig.token || '';
+    if (dom['sync-gist-id-input']) dom['sync-gist-id-input'].value = syncConfig.gistId || '';
+    if (dom['sync-auto-toggle']) dom['sync-auto-toggle'].checked = Boolean(syncConfig.autoSync);
+
+    if (dom['btn-sync-push']) dom['btn-sync-push'].disabled = syncBusy;
+    if (dom['btn-sync-pull']) dom['btn-sync-pull'].disabled = syncBusy;
+    if (dom['btn-sync-quick-pull']) dom['btn-sync-quick-pull'].disabled = syncBusy;
+    if (dom['btn-sync-disconnect']) dom['btn-sync-disconnect'].disabled = syncBusy || (!syncConfig.token && !syncConfig.gistId);
+    if (dom['btn-copy-share-url']) dom['btn-copy-share-url'].disabled = !syncConfig.gistId;
+    if (dom['btn-copy-connect-code']) dom['btn-copy-connect-code'].disabled = !(syncConfig.token && syncConfig.gistId);
+  }
+
+  function switchSyncTab(tab) {
+    currentSyncTab = tab === 'pull' ? 'pull' : 'cloud';
+    const isCloud = currentSyncTab === 'cloud';
+
+    dom['sync-tab-cloud'].classList.toggle('active', isCloud);
+    dom['sync-tab-cloud'].setAttribute('aria-selected', String(isCloud));
+    dom['sync-tab-pull'].classList.toggle('active', !isCloud);
+    dom['sync-tab-pull'].setAttribute('aria-selected', String(!isCloud));
+
+    dom['sync-panel-cloud'].classList.toggle('hidden', !isCloud);
+    dom['sync-panel-pull'].classList.toggle('hidden', isCloud);
+  }
+
+  function openSyncModal(tab, prefillGistId) {
+    if (!Sync) return;
+    syncConfig = Sync.loadConfig();
+    updateSyncUI();
+    switchSyncTab(tab || 'cloud');
+    setSyncQuickStatus('', false);
+
+    if (prefillGistId) {
+      dom['sync-quick-gist-input'].value = prefillGistId;
+      setSyncQuickStatus('공유 링크에서 Gist ID(' + prefillGistId + ')를 감지했습니다. 아래 버튼을 눌러 불러오세요.', false);
+    }
+
+    openModal('sync-modal');
+    setTimeout(function () {
+      if (currentSyncTab === 'pull') {
+        dom['btn-sync-quick-pull'].focus();
+      } else if (!syncConfig.token) {
+        dom['sync-token-input'].focus();
+      }
+    }, 30);
+  }
+
+  function readCloudFormIntoConfig() {
+    const token = dom['sync-token-input'].value.trim();
+    const rawGist = dom['sync-gist-id-input'].value.trim();
+    const gistId = rawGist ? Sync.extractGistId(rawGist) : '';
+    const autoSync = Boolean(dom['sync-auto-toggle'].checked);
+
+    syncConfig = {
+      token: token,
+      gistId: gistId,
+      autoSync: autoSync,
+      lastSyncedAt: syncConfig ? syncConfig.lastSyncedAt : 0
+    };
+    Sync.saveConfig(syncConfig);
+    return { validGistFormat: !rawGist || Boolean(gistId) };
+  }
+
+  function scheduleAutoSync() {
+    if (autoSyncTimer) clearTimeout(autoSyncTimer);
+    autoSyncTimer = setTimeout(function () {
+      autoSyncTimer = null;
+      handleSyncPush(true);
+    }, 2500);
+  }
+
+  async function handleSyncPush(isAuto) {
+    if (!Sync || syncBusy) return;
+    if (!isAuto) {
+      const check = readCloudFormIntoConfig();
+      if (!check.validGistFormat) {
+        showToast('올바른 Gist ID 또는 URL 형식이 아닙니다.');
+        return;
+      }
+    }
+    if (!syncConfig || !syncConfig.token) {
+      if (!isAuto) showToast('GitHub 토큰(gist 권한)을 먼저 입력해 주세요.');
+      return;
+    }
+
+    syncBusy = true;
+    updateSyncUI();
+
+    const res = await Sync.pushDecks(state, syncConfig);
+    syncBusy = false;
+
+    if (!res.ok) {
+      updateSyncUI();
+      showToast(isAuto ? '자동 동기화 실패: ' + res.error : res.error);
+      return;
+    }
+
+    syncConfig.gistId = res.gistId;
+    syncConfig.lastSyncedAt = res.syncedAt || Date.now();
+    Sync.saveConfig(syncConfig);
+    updateSyncUI();
+
+    if (!isAuto) {
+      showToast('클라우드에 ' + state.decks.length + '개 덱을 저장했습니다.');
+    }
+  }
+
+  async function executePull(pullTarget, strategy, isQuickTab) {
+    if (!Sync || syncBusy) return;
+    syncBusy = true;
+    updateSyncUI();
+
+    const res = await Sync.pullDecks(pullTarget);
+    syncBusy = false;
+
+    if (!res.ok) {
+      updateSyncUI();
+      if (isQuickTab) {
+        setSyncQuickStatus(res.error, true);
+      }
+      showToast(res.error);
+      return;
+    }
+
+    const remoteDecks = res.payload && Array.isArray(res.payload.decks) ? res.payload.decks : [];
+    const applyPull = function () {
+      const summary = Sync.mergeRemoteDecks(state, res.payload, strategy);
+      persistState({ skipAutoSync: true });
+
+      if (!isQuickTab) {
+        syncConfig.gistId = res.gistId;
+        syncConfig.lastSyncedAt = Date.now();
+        Sync.saveConfig(syncConfig);
+      } else {
+        setSyncQuickStatus(
+          '불러오기 완료 — 추가 ' + summary.added + '개, 업데이트 ' + summary.updated + '개 (총 ' + summary.total + '개 덱)',
+          false
+        );
+      }
+
+      updateSyncUI();
+      renderAll();
+      closeModal('sync-modal');
+      showToast('온라인 덱을 불러왔습니다. (추가 ' + summary.added + ' · 업데이트 ' + summary.updated + ')');
+    };
+
+    if (strategy === 'replace' && state.decks.length > 0) {
+      updateSyncUI();
+      openConfirmModal({
+        title: '온라인 덱으로 전체 덮어쓰기',
+        message: '현재 기기의 모든 덱(' + state.decks.length + '개)을 온라인 덱(' + remoteDecks.length + '개)으로 덮어쓸까요?',
+        confirmText: '덮어쓰기',
+        onConfirm: applyPull
+      });
+      return;
+    }
+
+    applyPull();
+  }
+
+  function handleSyncPull(source) {
+    if (!Sync || syncBusy) return;
+    if (source === 'quick') {
+      const rawInput = dom['sync-quick-gist-input'].value.trim();
+      const gistId = Sync.extractGistId(rawInput);
+      if (!gistId) {
+        setSyncQuickStatus('올바른 Gist ID 또는 공유 URL을 입력해 주세요.', true);
+        showToast('올바른 Gist ID 또는 공유 URL을 입력해 주세요.');
+        return;
+      }
+      const strategy = dom['sync-quick-strategy'].value;
+      executePull({ gistId: gistId, token: syncConfig ? syncConfig.token : '' }, strategy, true);
+      return;
+    }
+
+    const check = readCloudFormIntoConfig();
+    if (!check.validGistFormat || !syncConfig.gistId) {
+      showToast('불러올 Gist ID를 입력해 주세요.');
+      return;
+    }
+    const strategy = dom['sync-merge-strategy'].value;
+    executePull({ gistId: syncConfig.gistId, token: syncConfig.token }, strategy, false);
+  }
+
+  async function copyTextToClipboard(text) {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (err) {
+      // 폴백 진행
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  async function handleCopyShareUrl() {
+    readCloudFormIntoConfig();
+    if (!syncConfig.gistId) {
+      showToast('먼저 클라우드에 올리거나 Gist ID를 입력해 주세요.');
+      return;
+    }
+    const shareUrl = Sync.buildShareUrl(syncConfig.gistId);
+    if (!shareUrl) {
+      showToast('공유 URL을 생성할 수 없습니다.');
+      return;
+    }
+    const ok = await copyTextToClipboard(shareUrl);
+    showToast(ok ? '읽기 전용 공유 링크를 복사했습니다.' : '클립보드 복사에 실패했습니다.');
+  }
+
+  async function handleCopyConnectCode() {
+    readCloudFormIntoConfig();
+    if (!syncConfig.token || !syncConfig.gistId) {
+      showToast('토큰과 Gist ID가 모두 있어야 연결 코드를 만들 수 있습니다.');
+      return;
+    }
+    const code = Sync.encodeConnectCode(syncConfig.token, syncConfig.gistId);
+    const ok = await copyTextToClipboard(code);
+    showToast(ok ? '양방향 연결 코드를 복사했습니다. (본인 기기 전용)' : '클립보드 복사에 실패했습니다.');
+  }
+
+  function handleApplyConnectCode() {
+    const raw = dom['sync-connect-code-input'].value;
+    const decoded = Sync.decodeConnectCode(raw);
+    if (!decoded.ok) {
+      showToast(decoded.error);
+      return;
+    }
+    syncConfig.token = decoded.token;
+    syncConfig.gistId = decoded.gistId;
+    Sync.saveConfig(syncConfig);
+    dom['sync-connect-code-input'].value = '';
+    updateSyncUI();
+    showToast('연결 코드를 적용했습니다. 이제 불러오기/올리기를 사용할 수 있습니다.');
+  }
+
+  function handleSyncDisconnect() {
+    openConfirmModal({
+      title: '클라우드 연결 해제',
+      message: '이 기기에 저장된 GitHub 토큰과 동기화 설정을 삭제할까요? (로컬 덱과 Gist 데이터는 유지됩니다)',
+      confirmText: '연결 해제',
+      onConfirm: function () {
+        if (autoSyncTimer) {
+          clearTimeout(autoSyncTimer);
+          autoSyncTimer = null;
+        }
+        syncConfig = Sync.clearConfig().config;
+        updateSyncUI();
+        showToast('클라우드 연결을 해제했습니다.');
+      }
+    });
+  }
+
+  /* =========================================================
      이벤트 바인딩 (클릭, 단축키, 모바일 스와이프)
      ========================================================= */
   function bindEvents() {
@@ -986,6 +1360,9 @@
       dom['hidden-file-input'].value = '';
       dom['hidden-file-input'].click();
     });
+    dom['btn-empty-sync'].addEventListener('click', function () {
+      openSyncModal('pull');
+    });
 
     // 상단 탭 & 설정
     dom['tab-study'].addEventListener('click', function () {
@@ -1012,6 +1389,9 @@
       applySettings();
     });
 
+    dom['btn-sync'].addEventListener('click', function () {
+      openSyncModal('cloud');
+    });
     dom['btn-tts-settings'].addEventListener('click', function () {
       openModal('tts-modal');
     });
@@ -1057,6 +1437,7 @@
       const deck = Storage.getActiveDeck(state);
       if (!deck) return;
       Storage.rebuildSessionOrder(deck, { shuffle: true });
+      deck.updatedAt = Date.now();
       persistState();
       renderStudyView(deck);
     });
@@ -1066,6 +1447,7 @@
     dom['btn-retry-bookmarked'].addEventListener('click', function () {
       setFilterMode('bookmarked', false);
     });
+    dom['btn-back-to-last'].addEventListener('click', goPrev);
 
     // 카드 조작 & 채점
     dom['flashcard'].addEventListener('click', function (e) {
@@ -1129,6 +1511,7 @@
           deck.cards.forEach(function (c) { c.status = 'unseen'; });
           deck.session.filterMode = 'all';
           Storage.rebuildSessionOrder(deck, { shuffle: false });
+          deck.updatedAt = Date.now();
           persistState();
           renderAll();
           showToast('학습 기록을 초기화했습니다.');
@@ -1192,6 +1575,34 @@
       if (cb) cb();
     });
 
+    // 온라인 동기화 모달
+    dom['sync-tab-cloud'].addEventListener('click', function () {
+      switchSyncTab('cloud');
+    });
+    dom['sync-tab-pull'].addEventListener('click', function () {
+      switchSyncTab('pull');
+    });
+    dom['sync-auto-toggle'].addEventListener('change', function () {
+      readCloudFormIntoConfig();
+      updateSyncUI();
+      if (syncConfig.autoSync && (!syncConfig.token || !syncConfig.gistId)) {
+        showToast('자동 저장을 사용하려면 먼저 토큰을 입력하고 1회 클라우드에 올려 주세요.');
+      }
+    });
+    dom['btn-sync-push'].addEventListener('click', function () {
+      handleSyncPush(false);
+    });
+    dom['btn-sync-pull'].addEventListener('click', function () {
+      handleSyncPull('cloud');
+    });
+    dom['btn-sync-quick-pull'].addEventListener('click', function () {
+      handleSyncPull('quick');
+    });
+    dom['btn-copy-share-url'].addEventListener('click', handleCopyShareUrl);
+    dom['btn-copy-connect-code'].addEventListener('click', handleCopyConnectCode);
+    dom['btn-apply-connect-code'].addEventListener('click', handleApplyConnectCode);
+    dom['btn-sync-disconnect'].addEventListener('click', handleSyncDisconnect);
+
     // 모달 닫기 공통
     document.querySelectorAll('[data-close-modal]').forEach(function (el) {
       el.addEventListener('click', function () {
@@ -1243,6 +1654,14 @@
 
       const deck = Storage.getActiveDeck(state);
       if (!deck || currentTab !== 'study') return;
+
+      if (deck.session.isCompleted) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          goPrev();
+        }
+        return;
+      }
 
       if (e.code === 'Space' || e.key === 'Enter') {
         e.preventDefault();
@@ -1321,9 +1740,18 @@
   function init() {
     cacheDom();
     state = Storage.loadState();
+    syncConfig = Sync ? Sync.loadConfig() : null;
     applySettings();
     bindEvents();
     renderAll();
+    updateSyncUI();
+
+    if (Sync) {
+      const sharedGistId = Sync.parseGistIdFromUrl();
+      if (sharedGistId) {
+        openSyncModal('pull', sharedGistId);
+      }
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);
