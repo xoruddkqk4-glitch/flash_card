@@ -64,3 +64,7 @@
 ## [2026-12-02 10:05] 업데이트 이력 (Commit ID: 47cd318)
 - **수정 내용**: 모바일 화면 최적화(`index.html`, `css/style.css`, `js/app.js`) — 하단 채점·이동 버튼 세로 꺾임 수정(`.control-judge` `flex: 0 0 100%` + 3열 그리드 및 `white-space: nowrap`, 터치 기기 키캡 숨김), 상단바 2단 정렬(`.topbar-controls`/`.topbar-icons` 그룹화 + safe-area 여백), 학습 툴바 3열/2열 균등 그리드·카드 높이/워터마크 및 모달/관리 뷰/토스트 여백 조정, 터치 기기 전용 카드 하단 힌트 문구 분기(`isTouchDevice()`)
 - **검증 결과**: `node --check js/app.js` 통과, 130개 DOM ID 100% 매칭 확인, `impeccable.cmd detect --no-advisory .` 안티패턴 0건, `impeccable.cmd doctor` `No drift found`
+
+## [2026-12-02 13:48] 업데이트 이력 (Commit ID: afb10ad)
+- **수정 내용**: 덱 · 카드 관리 강화(`js/storage.js`, `js/sync.js`, `index.html`, `css/style.css`, `js/app.js`, `README.md`) — 1단계 폴더 생성·이름 변경·접기/펼치기·안전 삭제(미분류 이동) 및 GitHub Gist 하위 호환 동기화, 사이드바 덱·관리 뷰 카드 드래그(`⋮⋮`) 및 `▲`/`▼` 순서 변경, 학습 화면 `+ 카드 추가`·`🗑 즉시 삭제`, 카드 관리 상태/북마크 필터·빠른 편집 모드(상단 빠른 추가 + 인라인 blur 자동 저장)·일괄 선택 모드(상태·북마크·다른 덱 이동/복사 `#transfer-modal`·선택 삭제), 단일/일괄/덱 삭제 및 이동 시 5초 `[실행 취소]` Undo 토스트 구현
+- **검증 결과**: `node --check` 5개 JS 모듈 구문 오류 0건, Node CLI 통합 테스트(161개 DOM ID 100% 매칭, `Storage` 폴더·순서·일괄·Undo 스냅샷 복원, `Sync` `folders` 포함 및 구버전 하위 호환 파싱) 전체 통과, `impeccable.cmd detect --no-advisory .` 안티패턴 0건, `impeccable.cmd doctor` `No drift found`
