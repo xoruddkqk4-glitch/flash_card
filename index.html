@@ -51,23 +51,27 @@
         </div>
 
         <div class="topbar-right">
-          <!-- 모드 탭 (덱이 있을 때 표시) -->
-          <div id="view-tabs" class="segmented-control hidden" role="tablist" aria-label="화면 전환">
-            <button id="tab-study" class="segmented-btn active" type="button" role="tab" aria-selected="true">학습</button>
-            <button id="tab-manage" class="segmented-btn" type="button" role="tab" aria-selected="false">카드 관리</button>
+          <div class="topbar-controls">
+            <!-- 모드 탭 (덱이 있을 때 표시) -->
+            <div id="view-tabs" class="segmented-control hidden" role="tablist" aria-label="화면 전환">
+              <button id="tab-study" class="segmented-btn active" type="button" role="tab" aria-selected="true">학습</button>
+              <button id="tab-manage" class="segmented-btn" type="button" role="tab" aria-selected="false">카드 관리</button>
+            </div>
+
+            <!-- 글씨 크기 조절 -->
+            <div id="font-scale-control" class="segmented-control font-scale-group" role="group" aria-label="글씨 크기">
+              <button class="segmented-btn" type="button" data-font-scale="normal" title="글씨 보통">보통</button>
+              <button class="segmented-btn active" type="button" data-font-scale="large" title="글씨 크게">크게</button>
+              <button class="segmented-btn" type="button" data-font-scale="xlarge" title="글씨 아주 크게">아주 크게</button>
+            </div>
           </div>
 
-          <!-- 글씨 크기 조절 -->
-          <div id="font-scale-control" class="segmented-control font-scale-group" role="group" aria-label="글씨 크기">
-            <button class="segmented-btn" type="button" data-font-scale="normal" title="글씨 보통">보통</button>
-            <button class="segmented-btn active" type="button" data-font-scale="large" title="글씨 크게">크게</button>
-            <button class="segmented-btn" type="button" data-font-scale="xlarge" title="글씨 아주 크게">아주 크게</button>
+          <div class="topbar-icons">
+            <button id="btn-sync" class="icon-btn sync-trigger-btn" type="button" title="온라인 동기화 (GitHub Gist)" aria-label="온라인 동기화">☁</button>
+            <button id="btn-tts-settings" class="icon-btn" type="button" title="음성(TTS) 설정" aria-label="음성(TTS) 설정">🔊</button>
+            <button id="btn-help" class="icon-btn" type="button" title="단축키 및 사용 안내 (?)" aria-label="단축키 도움말">?</button>
+            <button id="btn-theme-toggle" class="icon-btn" type="button" title="테마 전환" aria-label="라이트/다크 테마 전환">🌙</button>
           </div>
-
-          <button id="btn-sync" class="icon-btn sync-trigger-btn" type="button" title="온라인 동기화 (GitHub Gist)" aria-label="온라인 동기화">☁</button>
-          <button id="btn-tts-settings" class="icon-btn" type="button" title="음성(TTS) 설정" aria-label="음성(TTS) 설정">🔊</button>
-          <button id="btn-help" class="icon-btn" type="button" title="단축키 및 사용 안내 (?)" aria-label="단축키 도움말">?</button>
-          <button id="btn-theme-toggle" class="icon-btn" type="button" title="테마 전환" aria-label="라이트/다크 테마 전환">🌙</button>
         </div>
       </header>
 

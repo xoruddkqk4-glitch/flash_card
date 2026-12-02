@@ -373,6 +373,13 @@ select:focus-visible {
   flex-wrap: wrap;
 }
 
+.topbar-controls,
+.topbar-icons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* =========================================================
    공통 버튼 & 컨트롤
    ========================================================= */
@@ -1013,6 +1020,10 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.study-controls .btn {
+  white-space: nowrap;
 }
 
 .control-judge {
@@ -1666,6 +1677,10 @@ kbd {
   .tool-btn {
     min-height: 44px;
   }
+
+  .judge-key {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {
@@ -1688,11 +1703,43 @@ kbd {
   }
 
   .topbar {
-    padding: 10px 14px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 10px;
+    gap: 8px;
+  }
+
+  .topbar-right {
+    display: contents;
+  }
+
+  .topbar-left {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 4px;
   }
 
   .deck-heading {
-    max-width: 180px;
+    max-width: none;
+    font-size: 1rem;
+  }
+
+  .topbar-icons {
+    order: 2;
+    flex-shrink: 0;
+    gap: 4px;
+  }
+
+  .topbar-controls {
+    order: 3;
+    flex: 0 0 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .segmented-btn {
+    padding: 6px 9px;
+    font-size: 0.8rem;
+    white-space: nowrap;
   }
 
   .icon-btn,
@@ -1707,33 +1754,173 @@ kbd {
     min-height: 44px;
   }
 
-  .study-view,
-  .manage-view {
-    padding: 14px 14px 24px;
+  .study-view {
+    padding: 10px 12px max(16px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+
+  .study-toolbar {
+    gap: 8px;
+  }
+
+  .filter-group {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .filter-group .pill-btn {
+    justify-content: center;
+    padding: 6px 8px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .study-toggles {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .study-toggles .tool-btn {
+    justify-content: center;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .progress-row {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .progress-track {
+    min-width: 48px;
+  }
+
+  .progress-meta {
+    gap: 6px;
+    font-size: 0.78rem;
+    flex-shrink: 0;
+  }
+
+  .status-badge {
+    padding: 3px 8px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+
+  .card-stage {
+    gap: 10px;
   }
 
   .flashcard {
-    min-height: 290px;
+    min-height: 250px;
+    max-height: 460px;
     padding: 14px 16px;
+  }
+
+  .card-watermark {
+    font-size: 4.2rem;
+    right: 14px;
+    bottom: 10px;
   }
 
   .study-controls {
     flex-wrap: wrap;
+    gap: 8px;
   }
 
   .control-judge {
     order: 1;
+    flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: 1fr 1.25fr 1fr;
+    gap: 8px;
+  }
+
+  .control-judge .btn {
     width: 100%;
+    min-height: 50px;
+    padding: 10px 8px;
+    font-size: 0.92rem;
+  }
+
+  .judge-key {
+    display: none;
   }
 
   .control-nav {
     order: 2;
-    flex: 1;
+    flex: 1 1 0;
+    min-height: 46px;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+
+  .manage-view {
+    padding: 12px 12px max(24px, env(safe-area-inset-bottom));
+  }
+
+  .manage-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .manage-actions .btn {
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.84rem;
+    white-space: nowrap;
   }
 
   .manage-card-item {
     grid-template-columns: 1fr;
     gap: 10px;
+  }
+
+  .empty-card {
+    padding: 24px 18px;
+  }
+
+  .empty-cta {
+    flex-direction: column;
+  }
+
+  .empty-cta .btn {
+    width: 100%;
+  }
+
+  .completion-card {
+    padding: 24px 16px;
+  }
+
+  .completion-actions .btn {
+    width: 100%;
+  }
+
+  .modal {
+    padding: 10px;
+  }
+
+  .modal-panel {
+    max-height: 88dvh;
+  }
+
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding: 14px 16px;
+  }
+
+  .toast {
+    max-width: calc(100vw - 24px);
+    text-align: center;
+    bottom: max(16px, env(safe-area-inset-bottom));
   }
 
   .font-scale-group .segmented-btn {

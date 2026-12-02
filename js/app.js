@@ -149,6 +149,14 @@
     return { tierClass: tierClass, multilineLeft: multilineLeft };
   }
 
+  function isTouchDevice() {
+    return Boolean(
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches
+    );
+  }
+
   function triggerCardAnimation(kind) {
     const el = dom['flashcard'];
     el.classList.remove('anim-reveal', 'anim-flip');
@@ -431,7 +439,15 @@
     dom['card-body'].classList.toggle('align-top', typo.tierClass === 'tier-xl' || typo.multilineLeft);
 
     dom['label-flip'].textContent = isAnswerSide ? '질문 보기' : '정답 보기';
-    if (isAnswerSide) {
+    if (isTouchDevice()) {
+      if (isAnswerSide) {
+        dom['card-hint'].textContent = isLast
+          ? '알아요 · 몰라요 체크 후 완료 보기'
+          : '알아요 · 몰라요 체크 후 스와이프로 이동';
+      } else {
+        dom['card-hint'].textContent = '카드를 탭해 정답 확인 · 좌우 스와이프로 이동';
+      }
+    } else if (isAnswerSide) {
       dom['card-hint'].textContent = isLast
         ? '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 완료 요약 보기'
         : '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 다음 카드 이동';
