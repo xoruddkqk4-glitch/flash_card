@@ -137,6 +137,9 @@
             <button id="btn-study-add-card" class="tool-btn" type="button" title="현재 덱에 새 카드 추가">
               <span aria-hidden="true">+</span> 카드 추가
             </button>
+            <button id="btn-presentation" class="tool-btn tool-btn-accent" type="button" title="전체화면 프리젠테이션 (P)">
+              <span aria-hidden="true">▶</span> 프리젠테이션
+            </button>
           </div>
         </div>
 
@@ -477,8 +480,10 @@
           <div class="shortcut-item"><span>음성 읽기 (TTS)</span><kbd>V</kbd></div>
           <div class="shortcut-item"><span>앞↔뒤 출제 전환</span><kbd>R</kbd></div>
           <div class="shortcut-item"><span>랜덤 섞기</span><kbd>S</kbd></div>
+          <div class="shortcut-item"><span>프리젠테이션 모드</span><kbd>P</kbd></div>
         </div>
         <div class="mobile-gesture-note">
+          <strong>프리젠테이션 단축키:</strong> <kbd>Space</kbd>(일시정지/다음), <kbd>←</kbd>/<kbd>→</kbd>(이전/다음 단계), <kbd>B</kbd>(북마크), <kbd>V</kbd>(음성), <kbd>Esc</kbd>(종료)<br>
           <strong>모바일 제스처:</strong> 카드를 탭하면 뒤집히고, 좌우로 스와이프하면 다음/이전 카드로 이동합니다.
         </div>
       </div>
@@ -661,6 +666,133 @@
         <button id="btn-confirm-ok" class="btn btn-danger" type="button">확인</button>
       </div>
     </div>
+  </div>
+
+  <!-- 모달 10: 프리젠테이션 시작 설정 -->
+  <div id="presentation-setup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="presentation-setup-title">
+    <div class="modal-backdrop" data-close-modal="presentation-setup-modal"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="presentation-setup-title">▶ 프리젠테이션 설정</h2>
+        <button class="icon-btn" type="button" data-close-modal="presentation-setup-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="pres-setup-summary" class="pres-setup-summary"></div>
+
+        <div class="form-row">
+          <span class="field-label">시작 위치</span>
+          <div class="segmented-control pres-start-group" role="group" aria-label="시작 위치">
+            <button id="pres-start-first" class="segmented-btn active" type="button" data-pres-start="first">처음부터 (1번)</button>
+            <button id="pres-start-current" class="segmented-btn" type="button" data-pres-start="current">현재 카드부터</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label class="checkbox-row" for="pres-auto-advance-toggle">
+            <input id="pres-auto-advance-toggle" type="checkbox" checked>
+            <span>자동으로 다음 면·카드 넘기기 <span class="field-hint">(해제 시 수동 키/클릭으로 진행)</span></span>
+          </label>
+        </div>
+
+        <div id="pres-timing-group" class="pres-timing-group">
+          <div class="form-row">
+            <label id="pres-front-label" class="field-label" for="pres-front-sec">앞면 표시 시간 (초)</label>
+            <div class="pres-time-row">
+              <input id="pres-front-sec" class="input pres-sec-input tabular-nums" type="number" min="0.5" max="60" step="0.5" value="3">
+              <div class="pres-presets" role="group" aria-label="앞면 시간 빠른 선택">
+                <button class="pres-preset-btn" type="button" data-pres-target="front" data-pres-sec="1">1초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="front" data-pres-sec="2">2초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="front" data-pres-sec="3">3초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="front" data-pres-sec="5">5초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="front" data-pres-sec="10">10초</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label id="pres-back-label" class="field-label" for="pres-back-sec">뒷면 표시 시간 (초)</label>
+            <div class="pres-time-row">
+              <input id="pres-back-sec" class="input pres-sec-input tabular-nums" type="number" min="0.5" max="60" step="0.5" value="2">
+              <div class="pres-presets" role="group" aria-label="뒷면 시간 빠른 선택">
+                <button class="pres-preset-btn" type="button" data-pres-target="back" data-pres-sec="1">1초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="back" data-pres-sec="2">2초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="back" data-pres-sec="3">3초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="back" data-pres-sec="5">5초</button>
+                <button class="pres-preset-btn" type="button" data-pres-target="back" data-pres-sec="10">10초</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="pres-auto-tts-row" class="form-row">
+          <label class="checkbox-row" for="pres-auto-tts-toggle">
+            <input id="pres-auto-tts-toggle" type="checkbox">
+            <span>자동 음성 읽기 (TTS) <span class="field-hint">(설정 시간이 끝나면 낭독 중에도 즉시 다음으로 전환)</span></span>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label class="checkbox-row" for="pres-loop-toggle">
+            <input id="pres-loop-toggle" type="checkbox">
+            <span>무한 반복 <span class="field-hint">(마지막 카드 뒷면 후 처음부터 다시 재생)</span></span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="presentation-setup-modal">취소</button>
+        <button id="btn-pres-start" class="btn btn-primary" type="button">▶ 전체화면으로 시작</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 전체화면 프리젠테이션 오버레이 -->
+  <div id="presentation-overlay" class="presentation-overlay hidden" role="dialog" aria-modal="true" aria-label="프리젠테이션 모드">
+    <header class="pres-topbar">
+      <div class="pres-topbar-left">
+        <span id="pres-deck-title" class="pres-deck-title"></span>
+        <span id="pres-progress-text" class="pres-progress-text tabular-nums">0 / 0</span>
+        <span id="pres-face-badge" class="face-badge front">Q · 앞면</span>
+        <span id="pres-reverse-badge" class="reverse-badge hidden">역방향</span>
+      </div>
+      <div class="pres-topbar-actions">
+        <button id="btn-pres-tts" class="card-icon-btn" type="button" title="현재 면 음성 읽기 (V)" aria-label="현재 면 음성 읽기">🔊</button>
+        <button id="btn-pres-bookmark" class="card-icon-btn" type="button" title="북마크 토글 (B)" aria-label="북마크 토글">☆</button>
+        <button id="btn-pres-exit-top" class="btn btn-secondary btn-sm" type="button" title="프리젠테이션 종료 (Esc)">✕ 종료</button>
+      </div>
+    </header>
+
+    <div class="pres-timer-row">
+      <div class="pres-timer-track" aria-hidden="true">
+        <div id="pres-timer-fill" class="pres-timer-fill"></div>
+      </div>
+      <span id="pres-timer-label" class="pres-timer-label tabular-nums">3.0초</span>
+    </div>
+
+    <div class="pres-stage">
+      <article id="pres-card" class="pres-card" aria-label="프리젠테이션 카드">
+        <span id="pres-watermark" class="card-watermark pres-watermark" data-letter="Q" aria-hidden="true"></span>
+        <div id="pres-card-body" class="pres-card-body">
+          <div id="pres-card-text" class="card-text pres-card-text tier-md"></div>
+        </div>
+      </article>
+
+      <div id="pres-complete" class="pres-complete hidden" aria-live="polite">
+        <h2 id="pres-complete-title">프리젠테이션을 완료했습니다!</h2>
+        <p id="pres-complete-desc" class="pres-complete-desc"></p>
+        <div class="pres-complete-actions">
+          <button id="btn-pres-restart" class="btn btn-primary btn-lg" type="button">↺ 처음부터 다시 시작</button>
+          <button id="btn-pres-complete-exit" class="btn btn-secondary btn-lg" type="button">종료</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="pres-controls">
+      <button id="btn-pres-prev" class="btn btn-secondary pres-nav-btn" type="button" title="이전 단계 (←)">← 이전</button>
+      <button id="btn-pres-play-pause" class="btn btn-primary pres-main-btn" type="button" title="일시정지 / 재생 (Space)">⏸ 일시정지</button>
+      <button id="btn-pres-next" class="btn btn-secondary pres-nav-btn" type="button" title="다음 단계 (→)">다음 →</button>
+      <button id="btn-pres-mode-toggle" class="tool-btn pres-mode-btn" type="button" title="자동 전환 / 수동 넘김 전환">자동 · 앞 3초 / 뒤 2초</button>
+      <button id="btn-pres-exit" class="btn btn-ghost pres-exit-btn" type="button" title="프리젠테이션 종료 (Esc)">종료</button>
+    </footer>
   </div>
 
   <!-- 토스트 알림 -->

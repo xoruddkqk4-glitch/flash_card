@@ -32,6 +32,38 @@
     return copy;
   }
 
+  function createDefaultPresentationSettings() {
+    return {
+      frontSec: 3,
+      backSec: 2,
+      autoAdvance: true,
+      autoTts: false,
+      loop: false,
+      startFrom: 'first'
+    };
+  }
+
+  function sanitizePresentationSettings(raw) {
+    const defaults = createDefaultPresentationSettings();
+    const src = raw && typeof raw === 'object' ? raw : {};
+
+    function clampSec(val, fallback) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      const clamped = Math.max(0.5, Math.min(60, n));
+      return Math.round(clamped * 2) / 2;
+    }
+
+    return {
+      frontSec: clampSec(src.frontSec, defaults.frontSec),
+      backSec: clampSec(src.backSec, defaults.backSec),
+      autoAdvance: typeof src.autoAdvance === 'boolean' ? src.autoAdvance : defaults.autoAdvance,
+      autoTts: Boolean(src.autoTts),
+      loop: Boolean(src.loop),
+      startFrom: src.startFrom === 'current' ? 'current' : 'first'
+    };
+  }
+
   function createDefaultState() {
     return {
       version: 1,
@@ -43,7 +75,8 @@
         theme: 'light',
         ttsLangFront: 'auto',
         ttsLangBack: 'auto',
-        ttsRate: 1.0
+        ttsRate: 1.0,
+        presentation: createDefaultPresentationSettings()
       }
     };
   }
@@ -185,7 +218,8 @@
           theme: VALID_THEMES[rawSettings.theme] ? rawSettings.theme : 'light',
           ttsLangFront: typeof rawSettings.ttsLangFront === 'string' ? rawSettings.ttsLangFront : 'auto',
           ttsLangBack: typeof rawSettings.ttsLangBack === 'string' ? rawSettings.ttsLangBack : 'auto',
-          ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0
+          ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0,
+          presentation: sanitizePresentationSettings(rawSettings.presentation)
         }
       };
     } catch (err) {
@@ -801,6 +835,8 @@
     generateId: generateId,
     shuffleArray: shuffleArray,
     createDefaultState: createDefaultState,
+    createDefaultPresentationSettings: createDefaultPresentationSettings,
+    sanitizePresentationSettings: sanitizePresentationSettings,
     loadState: loadState,
     saveState: saveState,
     getActiveDeck: getActiveDeck,

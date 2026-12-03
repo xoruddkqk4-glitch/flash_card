@@ -33,7 +33,32 @@
   let lastFocusedElement = null;
   let activeModalId = null;
   let pendingConfirmCallback = null;
-  const MODAL_IDS = ['import-modal', 'card-modal', 'deck-rename-modal', 'folder-modal', 'transfer-modal', 'tts-modal', 'help-modal', 'sync-modal', 'confirm-modal'];
+  let presSetupStartFrom = 'first';
+  let presJustSwiped = false;
+  const presentation = {
+    active: false,
+    deckId: null,
+    order: [],
+    reverseMode: false,
+    index: 0,
+    phase: 0, // 0: 출제면, 1: 정답면
+    paused: false,
+    isFinished: false,
+    autoAdvance: true,
+    frontSec: 3,
+    backSec: 2,
+    autoTts: false,
+    loop: false,
+    stepDurationMs: 3000,
+    remainingMs: 3000,
+    rafId: null,
+    lastTick: 0,
+    usedFullscreen: false
+  };
+  const MODAL_IDS = [
+    'import-modal', 'card-modal', 'deck-rename-modal', 'folder-modal', 'transfer-modal',
+    'tts-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal'
+  ];
 
   const dom = {};
 
@@ -49,7 +74,7 @@
       'btn-sync', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
       'empty-state', 'btn-empty-paste', 'btn-empty-upload', 'btn-empty-sync',
       'study-view', 'count-all', 'count-unknown', 'count-bookmarked',
-      'btn-shuffle', 'label-shuffle', 'btn-reverse', 'label-reverse', 'btn-study-add-card',
+      'btn-shuffle', 'label-shuffle', 'btn-reverse', 'label-reverse', 'btn-study-add-card', 'btn-presentation',
       'progress-fill', 'progress-text', 'stat-known', 'stat-unknown',
       'filter-empty-state', 'filter-empty-message', 'btn-reset-filter', 'btn-empty-deck-add',
       'completion-view', 'completion-title', 'comp-accuracy', 'comp-known', 'comp-unknown',
@@ -83,6 +108,16 @@
       'btn-copy-share-url', 'btn-copy-connect-code', 'sync-connect-code-input', 'btn-apply-connect-code',
       'sync-quick-gist-input', 'sync-quick-strategy', 'sync-quick-status', 'btn-sync-quick-pull',
       'confirm-modal', 'confirm-modal-title', 'confirm-message', 'btn-confirm-ok',
+      'presentation-setup-modal', 'pres-setup-summary', 'pres-start-first', 'pres-start-current',
+      'pres-auto-advance-toggle', 'pres-timing-group', 'pres-front-label', 'pres-front-sec',
+      'pres-back-label', 'pres-back-sec', 'pres-auto-tts-row', 'pres-auto-tts-toggle',
+      'pres-loop-toggle', 'btn-pres-start',
+      'presentation-overlay', 'pres-deck-title', 'pres-progress-text', 'pres-face-badge', 'pres-reverse-badge',
+      'btn-pres-tts', 'btn-pres-bookmark', 'btn-pres-exit-top',
+      'pres-timer-fill', 'pres-timer-label',
+      'pres-card', 'pres-watermark', 'pres-card-body', 'pres-card-text',
+      'pres-complete', 'pres-complete-title', 'pres-complete-desc', 'btn-pres-restart', 'btn-pres-complete-exit',
+      'btn-pres-prev', 'btn-pres-play-pause', 'btn-pres-next', 'btn-pres-mode-toggle', 'btn-pres-exit',
       'toast', 'toast-message', 'btn-toast-undo'
     ];
     ids.forEach(function (id) {
@@ -165,9 +200,13 @@
     if (!TTS.isSupported()) {
       dom['btn-tts-settings'].classList.add('hidden');
       dom['btn-card-tts'].classList.add('hidden');
+      dom['btn-pres-tts'].classList.add('hidden');
+      dom['pres-auto-tts-row'].classList.add('hidden');
     } else {
       dom['btn-tts-settings'].classList.remove('hidden');
       dom['btn-card-tts'].classList.remove('hidden');
+      dom['btn-pres-tts'].classList.remove('hidden');
+      dom['pres-auto-tts-row'].classList.remove('hidden');
     }
 
     dom['tts-lang-front'].value = state.settings.ttsLangFront;
@@ -634,6 +673,9 @@
     dom['stat-unknown'].textContent = String(counts.unknown);
 
     const orderLen = session.order.length;
+    if (dom['btn-presentation']) {
+      dom['btn-presentation'].disabled = orderLen === 0;
+    }
 
     // 1) 표시할 카드가 없는 경우
     if (orderLen === 0) {
@@ -2044,6 +2086,543 @@
   }
 
   /* =========================================================
+     전체화면 프리젠테이션 모드
+     ========================================================= */
+  function getFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function formatSecValue(sec) {
+    const rounded = Math.round(Number(sec) * 10) / 10;
+    return (rounded % 1 === 0 ? String(Math.round(rounded)) : rounded.toFixed(1)) + '초';
+  }
+
+  function getPresentationSettings() {
+    const clean = Storage.sanitizePresentationSettings(state.settings && state.settings.presentation);
+    state.settings.presentation = clean;
+    return clean;
+  }
+
+  function setPresSetupStartFrom(mode) {
+    presSetupStartFrom = mode === 'current' ? 'current' : 'first';
+    dom['pres-start-first'].classList.toggle('active', presSetupStartFrom === 'first');
+    dom['pres-start-current'].classList.toggle('active', presSetupStartFrom === 'current');
+  }
+
+  function syncPresPresetActiveStates() {
+    const frontVal = Number(dom['pres-front-sec'].value);
+    const backVal = Number(dom['pres-back-sec'].value);
+    dom['presentation-setup-modal'].querySelectorAll('[data-pres-target]').forEach(function (btn) {
+      const target = btn.getAttribute('data-pres-target');
+      const sec = Number(btn.getAttribute('data-pres-sec'));
+      const matched = target === 'front' ? frontVal === sec : backVal === sec;
+      btn.classList.toggle('active', matched);
+    });
+  }
+
+  function syncPresSetupFormUI() {
+    const autoOn = Boolean(dom['pres-auto-advance-toggle'].checked);
+    dom['pres-timing-group'].classList.toggle('is-disabled', !autoOn);
+    dom['pres-front-sec'].disabled = !autoOn;
+    dom['pres-back-sec'].disabled = !autoOn;
+    dom['presentation-setup-modal'].querySelectorAll('[data-pres-target]').forEach(function (btn) {
+      btn.disabled = !autoOn;
+    });
+  }
+
+  function openPresentationSetupModal() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || !deck.session || deck.session.order.length === 0) {
+      showToast('프리젠테이션할 카드가 없습니다.');
+      return;
+    }
+
+    const session = deck.session;
+    const filterName = session.filterMode === 'unknown'
+      ? '오답만'
+      : (session.filterMode === 'bookmarked' ? '북마크' : '전체');
+    const orderName = session.isShuffled ? '랜덤 섞기' : '원래 순서';
+    const dirName = session.reverseMode ? '뒤→앞 (역방향)' : '앞→뒤';
+    dom['pres-setup-summary'].textContent =
+      '대상: ' + filterName + ' · ' + orderName + ' · ' + dirName + ' · 총 ' + session.order.length + '장';
+
+    const canStartCurrent = !session.isCompleted && session.index >= 0 && session.index < session.order.length;
+    dom['pres-start-current'].disabled = !canStartCurrent;
+    dom['pres-start-current'].textContent = canStartCurrent
+      ? '현재 카드부터 (' + (session.index + 1) + '번)'
+      : '현재 카드부터';
+
+    dom['pres-front-label'].textContent = session.reverseMode
+      ? '첫 번째 면(뒷면·출제) 표시 시간 (초)'
+      : '앞면 표시 시간 (초)';
+    dom['pres-back-label'].textContent = session.reverseMode
+      ? '두 번째 면(앞면·정답) 표시 시간 (초)'
+      : '뒷면 표시 시간 (초)';
+
+    const saved = getPresentationSettings();
+    dom['pres-front-sec'].value = String(saved.frontSec);
+    dom['pres-back-sec'].value = String(saved.backSec);
+    dom['pres-auto-advance-toggle'].checked = saved.autoAdvance;
+    dom['pres-auto-tts-toggle'].checked = saved.autoTts && TTS.isSupported();
+    dom['pres-loop-toggle'].checked = saved.loop;
+
+    setPresSetupStartFrom(canStartCurrent && saved.startFrom === 'current' ? 'current' : 'first');
+    syncPresSetupFormUI();
+    syncPresPresetActiveStates();
+    openModal('presentation-setup-modal');
+  }
+
+  function enterPresentationFullscreen() {
+    const el = dom['presentation-overlay'];
+    if (!el) return;
+    try {
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (typeof req === 'function') {
+        const result = req.call(el);
+        if (result && typeof result.catch === 'function') {
+          result.catch(function () {
+            // 미지원 또는 차단 시 전체화면 오버레이 폴백 유지
+          });
+        }
+      }
+    } catch (err) {
+      // 오버레이 폴백 유지
+    }
+  }
+
+  function stopPresentationTimer() {
+    if (presentation.rafId !== null) {
+      cancelAnimationFrame(presentation.rafId);
+      presentation.rafId = null;
+    }
+    presentation.lastTick = 0;
+  }
+
+  function updatePresentationTimerUI() {
+    const fill = dom['pres-timer-fill'];
+    const label = dom['pres-timer-label'];
+    if (!fill || !label) return;
+
+    if (presentation.isFinished) {
+      fill.style.width = '0%';
+      label.textContent = '완료';
+      return;
+    }
+
+    if (!presentation.autoAdvance) {
+      fill.style.width = '100%';
+      label.textContent = '수동 모드';
+      return;
+    }
+
+    const total = Math.max(1, presentation.stepDurationMs);
+    const ratio = Math.max(0, Math.min(1, presentation.remainingMs / total));
+    fill.style.width = (ratio * 100).toFixed(2) + '%';
+    const secText = (Math.max(0, presentation.remainingMs) / 1000).toFixed(1) + '초';
+    label.textContent = presentation.paused ? '일시정지 · ' + secText : secText;
+  }
+
+  function startPresentationTimer() {
+    stopPresentationTimer();
+    if (!presentation.active || presentation.isFinished || !presentation.autoAdvance || presentation.paused) {
+      updatePresentationTimerUI();
+      return;
+    }
+
+    presentation.lastTick = performance.now();
+    updatePresentationTimerUI();
+
+    function tick(now) {
+      if (!presentation.active || presentation.isFinished || !presentation.autoAdvance || presentation.paused) {
+        presentation.rafId = null;
+        return;
+      }
+      const rawDelta = now - presentation.lastTick;
+      presentation.lastTick = now;
+      // 탭 비활성 후 복귀 시 급격한 스킵 방지
+      const delta = Math.max(0, Math.min(rawDelta, 250));
+      presentation.remainingMs -= delta;
+
+      if (presentation.remainingMs <= 0) {
+        presentation.remainingMs = 0;
+        presentation.rafId = null;
+        updatePresentationTimerUI();
+        TTS.stop();
+        dom['btn-pres-tts'].classList.remove('speaking');
+        nextPresentationStep();
+        return;
+      }
+
+      updatePresentationTimerUI();
+      presentation.rafId = requestAnimationFrame(tick);
+    }
+
+    presentation.rafId = requestAnimationFrame(tick);
+  }
+
+  function triggerPresCardAnimation(kind) {
+    const el = dom['pres-card'];
+    if (!el) return;
+    el.classList.remove('anim-reveal', 'anim-flip');
+    void el.offsetWidth;
+    el.classList.add(kind === 'flip' ? 'anim-flip' : 'anim-reveal');
+  }
+
+  function getPresentationDeckAndCard() {
+    const deck = state.decks.find(function (d) { return d.id === presentation.deckId; }) || Storage.getActiveDeck(state);
+    if (!deck) return { deck: null, card: null };
+    const cardId = presentation.order[presentation.index];
+    const card = cardId ? Storage.getCardById(deck, cardId) : null;
+    return { deck: deck, card: card };
+  }
+
+  function updatePresentationControlsUI() {
+    dom['presentation-overlay'].classList.toggle('is-manual', !presentation.autoAdvance);
+
+    if (presentation.autoAdvance) {
+      dom['btn-pres-mode-toggle'].textContent =
+        '자동 · 앞 ' + formatSecValue(presentation.frontSec) + ' / 뒤 ' + formatSecValue(presentation.backSec);
+      dom['btn-pres-mode-toggle'].classList.add('active');
+    } else {
+      dom['btn-pres-mode-toggle'].textContent = '수동 넘김 (클릭하여 자동 전환)';
+      dom['btn-pres-mode-toggle'].classList.remove('active');
+    }
+
+    if (presentation.isFinished) {
+      dom['btn-pres-play-pause'].textContent = '↺ 다시 시작';
+      dom['btn-pres-play-pause'].title = '처음부터 다시 시작 (Space)';
+      dom['btn-pres-prev'].disabled = presentation.order.length === 0;
+      dom['btn-pres-next'].disabled = true;
+      return;
+    }
+
+    dom['btn-pres-prev'].disabled = presentation.index === 0 && presentation.phase === 0;
+    dom['btn-pres-next'].disabled = false;
+
+    if (!presentation.autoAdvance) {
+      dom['btn-pres-play-pause'].textContent = '▶ 다음 단계';
+      dom['btn-pres-play-pause'].title = '다음 단계 (Space)';
+    } else if (presentation.paused) {
+      dom['btn-pres-play-pause'].textContent = '▶ 재생';
+      dom['btn-pres-play-pause'].title = '재개 (Space)';
+    } else {
+      dom['btn-pres-play-pause'].textContent = '⏸ 일시정지';
+      dom['btn-pres-play-pause'].title = '일시정지 (Space)';
+    }
+  }
+
+  function speakPresentationCurrentSide() {
+    if (!presentation.active || presentation.isFinished || !TTS.isSupported()) return;
+    const ref = getPresentationDeckAndCard();
+    if (!ref.card) return;
+
+    const isAnswerSide = presentation.phase === 1;
+    const showingBackData = presentation.reverseMode ? !isAnswerSide : isAnswerSide;
+    const text = showingBackData ? ref.card.back : ref.card.front;
+    const lang = showingBackData ? state.settings.ttsLangBack : state.settings.ttsLangFront;
+
+    dom['btn-pres-tts'].classList.add('speaking');
+    TTS.speak(text, {
+      lang: lang,
+      rate: state.settings.ttsRate,
+      onEnd: function () {
+        if (dom['btn-pres-tts']) dom['btn-pres-tts'].classList.remove('speaking');
+      }
+    });
+  }
+
+  function togglePresentationBookmark() {
+    if (!presentation.active || presentation.isFinished) return;
+    const ref = getPresentationDeckAndCard();
+    if (!ref.deck || !ref.card) return;
+
+    ref.card.bookmarked = !ref.card.bookmarked;
+    ref.deck.updatedAt = Date.now();
+    persistState();
+
+    dom['btn-pres-bookmark'].textContent = ref.card.bookmarked ? '★' : '☆';
+    dom['btn-pres-bookmark'].classList.toggle('bookmarked', ref.card.bookmarked);
+  }
+
+  function renderPresentationStep(animKind, shouldSpeak) {
+    if (!presentation.active) return;
+
+    stopPresentationTimer();
+    TTS.stop();
+    dom['btn-pres-tts'].classList.remove('speaking');
+
+    const ref = getPresentationDeckAndCard();
+    if (!ref.deck) {
+      exitPresentation();
+      return;
+    }
+
+    dom['pres-deck-title'].textContent = ref.deck.name;
+
+    if (presentation.isFinished) {
+      dom['pres-card'].classList.add('hidden');
+      dom['pres-complete'].classList.remove('hidden');
+      dom['presentation-overlay'].classList.remove('is-back');
+      dom['pres-progress-text'].textContent = presentation.order.length + ' / ' + presentation.order.length;
+      dom['pres-face-badge'].textContent = '완료';
+      dom['pres-face-badge'].className = 'face-badge front';
+      dom['pres-reverse-badge'].classList.toggle('hidden', !presentation.reverseMode);
+      dom['btn-pres-bookmark'].disabled = true;
+      dom['btn-pres-tts'].disabled = true;
+      dom['pres-complete-desc'].textContent = '총 ' + presentation.order.length + '장의 카드를 모두 확인했습니다.';
+      updatePresentationControlsUI();
+      updatePresentationTimerUI();
+      return;
+    }
+
+    if (!ref.card) {
+      exitPresentation();
+      return;
+    }
+
+    dom['pres-complete'].classList.add('hidden');
+    dom['pres-card'].classList.remove('hidden');
+    dom['btn-pres-bookmark'].disabled = false;
+    dom['btn-pres-tts'].disabled = false;
+
+    const isAnswerSide = presentation.phase === 1;
+    const showingBackData = presentation.reverseMode ? !isAnswerSide : isAnswerSide;
+    const visibleText = showingBackData ? ref.card.back : ref.card.front;
+
+    dom['pres-progress-text'].textContent = (presentation.index + 1) + ' / ' + presentation.order.length;
+    dom['pres-face-badge'].textContent = (isAnswerSide ? 'A · ' : 'Q · ') + (showingBackData ? '뒷면' : '앞면');
+    dom['pres-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
+    dom['pres-reverse-badge'].classList.toggle('hidden', !presentation.reverseMode);
+    dom['pres-watermark'].setAttribute('data-letter', isAnswerSide ? 'A' : 'Q');
+
+    dom['pres-card'].classList.toggle('is-back', isAnswerSide);
+    dom['presentation-overlay'].classList.toggle('is-back', isAnswerSide);
+
+    dom['btn-pres-bookmark'].textContent = ref.card.bookmarked ? '★' : '☆';
+    dom['btn-pres-bookmark'].classList.toggle('bookmarked', ref.card.bookmarked);
+
+    const typo = getTextTypography(visibleText);
+    const textEl = dom['pres-card-text'];
+    textEl.textContent = visibleText;
+    textEl.className = 'card-text pres-card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
+
+    dom['pres-card-body'].scrollTop = 0;
+    dom['pres-card-body'].classList.toggle('align-top', typo.tierClass === 'tier-xl' || typo.multilineLeft);
+
+    if (animKind) {
+      triggerPresCardAnimation(animKind);
+    }
+
+    const sec = isAnswerSide ? presentation.backSec : presentation.frontSec;
+    presentation.stepDurationMs = sec * 1000;
+    presentation.remainingMs = presentation.stepDurationMs;
+
+    updatePresentationControlsUI();
+    updatePresentationTimerUI();
+
+    if (shouldSpeak && presentation.autoTts && !presentation.paused) {
+      speakPresentationCurrentSide();
+    }
+
+    if (presentation.autoAdvance && !presentation.paused) {
+      startPresentationTimer();
+    }
+  }
+
+  function startPresentationFromSetup() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || !deck.session || deck.session.order.length === 0) {
+      closeModal('presentation-setup-modal');
+      showToast('프리젠테이션할 카드가 없습니다.');
+      return;
+    }
+
+    const nextSettings = Storage.sanitizePresentationSettings({
+      frontSec: dom['pres-front-sec'].value,
+      backSec: dom['pres-back-sec'].value,
+      autoAdvance: dom['pres-auto-advance-toggle'].checked,
+      autoTts: dom['pres-auto-tts-toggle'].checked && TTS.isSupported(),
+      loop: dom['pres-loop-toggle'].checked,
+      startFrom: presSetupStartFrom
+    });
+
+    state.settings.presentation = nextSettings;
+    persistState({ skipAutoSync: true });
+    closeModal('presentation-setup-modal');
+
+    const startIndex = nextSettings.startFrom === 'current' && !deck.session.isCompleted
+      ? Math.max(0, Math.min(deck.session.index, deck.session.order.length - 1))
+      : 0;
+
+    presentation.active = true;
+    presentation.deckId = deck.id;
+    presentation.order = deck.session.order.slice();
+    presentation.reverseMode = Boolean(deck.session.reverseMode);
+    presentation.index = startIndex;
+    presentation.phase = 0;
+    presentation.paused = false;
+    presentation.isFinished = false;
+    presentation.autoAdvance = nextSettings.autoAdvance;
+    presentation.frontSec = nextSettings.frontSec;
+    presentation.backSec = nextSettings.backSec;
+    presentation.autoTts = nextSettings.autoTts;
+    presentation.loop = nextSettings.loop;
+    presentation.usedFullscreen = false;
+
+    TTS.stop();
+    dom['presentation-overlay'].classList.remove('hidden');
+    enterPresentationFullscreen();
+    renderPresentationStep('reveal', true);
+  }
+
+  function nextPresentationStep() {
+    if (!presentation.active || presentation.isFinished) return;
+
+    if (presentation.phase === 0) {
+      presentation.phase = 1;
+      renderPresentationStep('flip', true);
+      return;
+    }
+
+    if (presentation.index < presentation.order.length - 1) {
+      presentation.index += 1;
+      presentation.phase = 0;
+      renderPresentationStep('reveal', true);
+      return;
+    }
+
+    if (presentation.loop) {
+      presentation.index = 0;
+      presentation.phase = 0;
+      renderPresentationStep('reveal', true);
+      return;
+    }
+
+    presentation.isFinished = true;
+    renderPresentationStep(null, false);
+  }
+
+  function prevPresentationStep() {
+    if (!presentation.active || presentation.order.length === 0) return;
+
+    if (presentation.isFinished) {
+      presentation.isFinished = false;
+      presentation.index = presentation.order.length - 1;
+      presentation.phase = 1;
+      renderPresentationStep('reveal', true);
+      return;
+    }
+
+    if (presentation.phase === 1) {
+      presentation.phase = 0;
+      renderPresentationStep('flip', true);
+      return;
+    }
+
+    if (presentation.index > 0) {
+      presentation.index -= 1;
+      presentation.phase = 1;
+      renderPresentationStep('reveal', true);
+    }
+  }
+
+  function restartPresentation() {
+    if (!presentation.active || presentation.order.length === 0) return;
+    presentation.index = 0;
+    presentation.phase = 0;
+    presentation.paused = false;
+    presentation.isFinished = false;
+    renderPresentationStep('reveal', true);
+  }
+
+  function togglePresentationPlayPause() {
+    if (!presentation.active) return;
+
+    if (presentation.isFinished) {
+      restartPresentation();
+      return;
+    }
+
+    if (!presentation.autoAdvance) {
+      nextPresentationStep();
+      return;
+    }
+
+    presentation.paused = !presentation.paused;
+    if (presentation.paused) {
+      stopPresentationTimer();
+      TTS.stop();
+      dom['btn-pres-tts'].classList.remove('speaking');
+    } else {
+      startPresentationTimer();
+    }
+    updatePresentationControlsUI();
+    updatePresentationTimerUI();
+  }
+
+  function togglePresentationModeInline() {
+    if (!presentation.active) return;
+
+    presentation.autoAdvance = !presentation.autoAdvance;
+    presentation.paused = false;
+    state.settings.presentation = Storage.sanitizePresentationSettings({
+      frontSec: presentation.frontSec,
+      backSec: presentation.backSec,
+      autoAdvance: presentation.autoAdvance,
+      autoTts: presentation.autoTts,
+      loop: presentation.loop,
+      startFrom: getPresentationSettings().startFrom
+    });
+    persistState({ skipAutoSync: true });
+
+    if (presentation.autoAdvance && !presentation.isFinished) {
+      const sec = presentation.phase === 1 ? presentation.backSec : presentation.frontSec;
+      presentation.stepDurationMs = sec * 1000;
+      presentation.remainingMs = presentation.stepDurationMs;
+      startPresentationTimer();
+    } else {
+      stopPresentationTimer();
+    }
+    updatePresentationControlsUI();
+    updatePresentationTimerUI();
+  }
+
+  function exitPresentation(options) {
+    if (!presentation.active) return;
+    const opts = options || {};
+
+    stopPresentationTimer();
+    TTS.stop();
+    dom['btn-pres-tts'].classList.remove('speaking');
+
+    presentation.active = false;
+    presentation.paused = false;
+    presentation.isFinished = false;
+    presentation.usedFullscreen = false;
+    dom['presentation-overlay'].classList.add('hidden');
+    dom['presentation-overlay'].classList.remove('is-back', 'is-manual');
+
+    if (!opts.fromFullscreenExit && getFullscreenElement() === dom['presentation-overlay']) {
+      try {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (typeof exitFn === 'function') {
+          const res = exitFn.call(document);
+          if (res && typeof res.catch === 'function') {
+            res.catch(function () {});
+          }
+        }
+      } catch (err) {
+        // 무시
+      }
+    }
+
+    renderAll();
+    if (dom['btn-presentation'] && !dom['btn-presentation'].disabled) {
+      dom['btn-presentation'].focus();
+    }
+  }
+
+  /* =========================================================
      이벤트 바인딩 (클릭, 단축키, 모바일 스와이프)
      ========================================================= */
   function bindEvents() {
@@ -2152,6 +2731,7 @@
     dom['btn-study-add-card'].addEventListener('click', function () {
       openCardModal(null);
     });
+    dom['btn-presentation'].addEventListener('click', openPresentationSetupModal);
     dom['btn-reset-filter'].addEventListener('click', function () {
       setFilterMode('all', false);
     });
@@ -2448,8 +3028,142 @@
       });
     });
 
+    // 프리젠테이션 설정 모달 & 전체화면 컨트롤
+    dom['pres-start-first'].addEventListener('click', function () {
+      setPresSetupStartFrom('first');
+    });
+    dom['pres-start-current'].addEventListener('click', function () {
+      if (dom['pres-start-current'].disabled) return;
+      setPresSetupStartFrom('current');
+    });
+    dom['pres-auto-advance-toggle'].addEventListener('change', syncPresSetupFormUI);
+    dom['pres-front-sec'].addEventListener('input', syncPresPresetActiveStates);
+    dom['pres-back-sec'].addEventListener('input', syncPresPresetActiveStates);
+    dom['presentation-setup-modal'].querySelectorAll('[data-pres-target]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const target = btn.getAttribute('data-pres-target');
+        const sec = btn.getAttribute('data-pres-sec');
+        if (target === 'front') dom['pres-front-sec'].value = sec;
+        else if (target === 'back') dom['pres-back-sec'].value = sec;
+        syncPresPresetActiveStates();
+      });
+    });
+    dom['btn-pres-start'].addEventListener('click', startPresentationFromSetup);
+    dom['presentation-setup-modal'].addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && document.activeElement && document.activeElement.tagName === 'INPUT') {
+        e.preventDefault();
+        startPresentationFromSetup();
+      }
+    });
+
+    dom['btn-pres-exit-top'].addEventListener('click', function () {
+      exitPresentation();
+    });
+    dom['btn-pres-exit'].addEventListener('click', function () {
+      exitPresentation();
+    });
+    dom['btn-pres-complete-exit'].addEventListener('click', function () {
+      exitPresentation();
+    });
+    dom['btn-pres-restart'].addEventListener('click', restartPresentation);
+    dom['btn-pres-prev'].addEventListener('click', prevPresentationStep);
+    dom['btn-pres-next'].addEventListener('click', nextPresentationStep);
+    dom['btn-pres-play-pause'].addEventListener('click', togglePresentationPlayPause);
+    dom['btn-pres-mode-toggle'].addEventListener('click', togglePresentationModeInline);
+    dom['btn-pres-tts'].addEventListener('click', function (e) {
+      e.stopPropagation();
+      speakPresentationCurrentSide();
+    });
+    dom['btn-pres-bookmark'].addEventListener('click', function (e) {
+      e.stopPropagation();
+      togglePresentationBookmark();
+    });
+
+    dom['pres-card'].addEventListener('click', function (e) {
+      if (presJustSwiped) return;
+      if (e.target.closest('button')) return;
+      const sel = window.getSelection ? window.getSelection().toString() : '';
+      if (sel && sel.length > 0) return;
+      if (presentation.autoAdvance) {
+        togglePresentationPlayPause();
+      } else {
+        nextPresentationStep();
+      }
+    });
+
+    let presTouchStartX = 0;
+    let presTouchStartY = 0;
+    let presTrackingSwipe = false;
+
+    dom['pres-card'].addEventListener('touchstart', function (e) {
+      if (!presentation.active || e.touches.length !== 1) return;
+      presTouchStartX = e.touches[0].clientX;
+      presTouchStartY = e.touches[0].clientY;
+      presTrackingSwipe = true;
+    }, { passive: true });
+
+    dom['pres-card'].addEventListener('touchmove', function (e) {
+      if (!presTrackingSwipe || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - presTouchStartX;
+      const dy = e.touches[0].clientY - presTouchStartY;
+      if (Math.abs(dx) > 15 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        const clamped = Math.max(-70, Math.min(70, dx * 0.45));
+        dom['pres-card'].style.transform = 'translateX(' + clamped + 'px)';
+      }
+    }, { passive: true });
+
+    dom['pres-card'].addEventListener('touchend', function (e) {
+      if (!presTrackingSwipe) return;
+      presTrackingSwipe = false;
+      dom['pres-card'].style.transform = '';
+      if (!e.changedTouches || e.changedTouches.length === 0) return;
+      const dx = e.changedTouches[0].clientX - presTouchStartX;
+      const dy = e.changedTouches[0].clientY - presTouchStartY;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        presJustSwiped = true;
+        setTimeout(function () { presJustSwiped = false; }, 250);
+        if (dx < 0) nextPresentationStep();
+        else prevPresentationStep();
+      }
+    }, { passive: true });
+
+    function handleFullscreenChange() {
+      const fsEl = getFullscreenElement();
+      if (fsEl === dom['presentation-overlay']) {
+        presentation.usedFullscreen = true;
+      } else if (presentation.active && presentation.usedFullscreen && !fsEl) {
+        exitPresentation({ fromFullscreenExit: true });
+      }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
     // PC 키보드 단축키
     document.addEventListener('keydown', function (e) {
+      if (presentation.active) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          exitPresentation();
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          togglePresentationPlayPause();
+        } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+          e.preventDefault();
+          nextPresentationStep();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          prevPresentationStep();
+        } else if (e.key === 'b' || e.key === 'B') {
+          e.preventDefault();
+          togglePresentationBookmark();
+        } else if (e.key === 'v' || e.key === 'V') {
+          e.preventDefault();
+          speakPresentationCurrentSide();
+        }
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (isAnyModalOpen()) {
           closeAllModals();
@@ -2497,6 +3211,9 @@
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           goPrev();
+        } else if (e.key === 'p' || e.key === 'P') {
+          e.preventDefault();
+          openPresentationSetupModal();
         }
         return;
       }
@@ -2528,6 +3245,9 @@
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         toggleShuffle();
+      } else if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        openPresentationSetupModal();
       }
     });
 

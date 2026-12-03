@@ -45,6 +45,7 @@
   --radius-lg: 16px;
 
   --user-font-scale: 1;
+  --card-font-boost: 1;
   --font-sans: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
 }
 
@@ -733,9 +734,9 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 900px;
+  max-width: 1350px;
   margin: 0 auto;
-  padding: 18px 22px 28px;
+  padding: 18px 28px 24px;
   gap: 14px;
 }
 
@@ -809,6 +810,21 @@ select:focus-visible {
   color: var(--accent-front);
 }
 
+.tool-btn-accent {
+  border-color: var(--accent-front);
+  color: var(--accent-front);
+}
+
+.tool-btn-accent:hover:not(:disabled) {
+  background: var(--accent-front-soft);
+  color: var(--accent-front);
+}
+
+.tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .progress-row {
   display: flex;
   align-items: center;
@@ -872,15 +888,14 @@ select:focus-visible {
   position: relative;
   overflow: hidden;
   flex: 1;
-  min-height: 340px;
-  max-height: 540px;
+  min-height: 440px;
   background-color: var(--card-bg-unseen);
   border: 1.5px solid var(--card-border-unseen);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
-  padding: 18px 22px;
+  padding: 22px 30px;
   cursor: pointer;
   user-select: text;
   touch-action: pan-y;
@@ -1104,29 +1119,29 @@ select:focus-visible {
   letter-spacing: -0.01em;
 }
 
-/* 5단계 적응형 큰 글씨 티어 × 사용자 조절 배율 */
+/* 5단계 적응형 큰 글씨 티어 × 사용자 조절 배율 × 모드 배율 */
 .card-text.tier-xs {
-  font-size: calc(clamp(2.5rem, 6vw, 4.4rem) * var(--user-font-scale));
+  font-size: calc(clamp(3rem, 7vw, 5.6rem) * var(--user-font-scale) * var(--card-font-boost));
   line-height: 1.18;
 }
 
 .card-text.tier-sm {
-  font-size: calc(clamp(2rem, 4.5vw, 3.3rem) * var(--user-font-scale));
+  font-size: calc(clamp(2.35rem, 5.2vw, 4.2rem) * var(--user-font-scale) * var(--card-font-boost));
   line-height: 1.24;
 }
 
 .card-text.tier-md {
-  font-size: calc(clamp(1.55rem, 3.2vw, 2.35rem) * var(--user-font-scale));
+  font-size: calc(clamp(1.8rem, 3.6vw, 2.9rem) * var(--user-font-scale) * var(--card-font-boost));
   line-height: 1.35;
 }
 
 .card-text.tier-lg {
-  font-size: calc(clamp(1.22rem, 2.2vw, 1.65rem) * var(--user-font-scale));
+  font-size: calc(clamp(1.38rem, 2.4vw, 2rem) * var(--user-font-scale) * var(--card-font-boost));
   line-height: 1.5;
 }
 
 .card-text.tier-xl {
-  font-size: calc(clamp(1.04rem, 1.7vw, 1.32rem) * var(--user-font-scale));
+  font-size: calc(clamp(1.14rem, 1.85vw, 1.52rem) * var(--user-font-scale) * var(--card-font-boost));
   line-height: 1.62;
 }
 
@@ -1933,6 +1948,323 @@ kbd {
 }
 
 /* =========================================================
+   프리젠테이션 설정 모달 & 전체화면 모드
+   ========================================================= */
+.pres-setup-summary {
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-color);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.pres-start-group {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.pres-start-group .segmented-btn {
+  text-align: center;
+  padding: 8px 12px;
+}
+
+.pres-timing-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: opacity 150ms ease;
+}
+
+.pres-timing-group.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.pres-time-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pres-sec-input {
+  width: 96px;
+  flex-shrink: 0;
+  text-align: center;
+  font-weight: 700;
+}
+
+.pres-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.pres-preset-btn {
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.pres-preset-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.pres-preset-btn.active {
+  background: var(--accent-front-soft);
+  border-color: var(--accent-front);
+  color: var(--accent-front);
+}
+
+.presentation-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.pres-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) 24px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.pres-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.pres-deck-title {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+
+.pres-progress-text {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+}
+
+.pres-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pres-timer-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 24px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.pres-timer-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.pres-timer-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--accent-front);
+  border-radius: 999px;
+  transform-origin: left center;
+}
+
+.presentation-overlay.is-back .pres-timer-fill {
+  background: var(--accent-back);
+}
+
+.presentation-overlay.is-manual .pres-timer-fill {
+  width: 100% !important;
+  opacity: 0.22;
+}
+
+.pres-timer-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  min-width: 72px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pres-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 22px 28px;
+}
+
+.pres-card {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg-surface);
+  border: 1.5px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  user-select: text;
+  touch-action: pan-y;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 130ms ease;
+}
+
+.pres-card:not(.is-back) {
+  background-image: none;
+}
+
+.pres-card.is-back {
+  background-image: radial-gradient(var(--card-pattern-dot) 1.25px, transparent 1.25px);
+  background-size: 20px 20px;
+  border-color: var(--border-answer);
+  box-shadow: inset 0 0 0 8px var(--card-inner-frame), var(--shadow-card);
+}
+
+.pres-card.anim-reveal {
+  animation: cardFadeScale 130ms ease-out;
+}
+
+.pres-card.anim-flip {
+  animation: cardFlipReveal 150ms ease-out;
+}
+
+.pres-watermark {
+  font-size: 7.5rem;
+  right: 28px;
+  bottom: 18px;
+}
+
+.pres-card-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 52px;
+}
+
+.pres-card-body.align-top {
+  align-items: flex-start;
+}
+
+.pres-card-text {
+  --card-font-boost: 1.18;
+  max-width: 1400px;
+}
+
+.pres-complete {
+  margin: auto;
+  width: 100%;
+  max-width: 560px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 44px 32px;
+  text-align: center;
+}
+
+.pres-complete h2 {
+  margin: 0 0 12px;
+  font-size: 1.65rem;
+  letter-spacing: -0.02em;
+}
+
+.pres-complete-desc {
+  margin: 0 0 28px;
+  font-size: 1rem;
+  color: var(--text-secondary);
+}
+
+.pres-complete-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pres-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-color);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.pres-nav-btn,
+.pres-main-btn,
+.pres-exit-btn {
+  min-height: 46px;
+  padding: 10px 18px;
+  white-space: nowrap;
+}
+
+.pres-main-btn {
+  min-width: 136px;
+}
+
+.pres-mode-btn {
+  min-height: 46px;
+  padding: 8px 14px;
+  white-space: nowrap;
+}
+
+/* =========================================================
    반응형 & 터치/모션 설정
    ========================================================= */
 @media (pointer: coarse) {
@@ -2069,14 +2401,14 @@ kbd {
   .study-toggles {
     flex: 1 1 100%;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 6px;
   }
 
   .study-toggles .tool-btn {
     justify-content: center;
-    padding: 6px 6px;
-    font-size: 0.78rem;
+    padding: 6px 8px;
+    font-size: 0.8rem;
     white-space: nowrap;
   }
 
@@ -2106,9 +2438,8 @@ kbd {
   }
 
   .flashcard {
-    min-height: 250px;
-    max-height: 460px;
-    padding: 14px 16px;
+    min-height: 320px;
+    padding: 16px 18px;
   }
 
   .card-watermark {
@@ -2259,6 +2590,76 @@ kbd {
   .sync-connect-row .btn,
   .sync-tabs .segmented-btn {
     min-height: 44px;
+  }
+
+  .pres-preset-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+
+  .pres-topbar {
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+    gap: 8px;
+  }
+
+  .pres-deck-title {
+    max-width: 150px;
+    font-size: 0.9rem;
+  }
+
+  .pres-topbar-actions {
+    gap: 4px;
+  }
+
+  .pres-timer-row {
+    padding: 6px 12px;
+  }
+
+  .pres-stage {
+    padding: 10px 12px;
+  }
+
+  .pres-card-body {
+    padding: 20px 18px;
+  }
+
+  .pres-card-text {
+    --card-font-boost: 1.08;
+  }
+
+  .pres-watermark {
+    font-size: 4.8rem;
+    right: 16px;
+    bottom: 12px;
+  }
+
+  .pres-controls {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr 1fr;
+    gap: 8px;
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+  }
+
+  .pres-nav-btn,
+  .pres-main-btn {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 8px;
+    font-size: 0.88rem;
+  }
+
+  .pres-mode-btn {
+    grid-column: 1 / 3;
+    justify-content: center;
+    font-size: 0.8rem;
+    padding: 8px 10px;
+  }
+
+  .pres-exit-btn {
+    grid-column: 3 / 4;
+    width: 100%;
+    padding: 8px 10px;
+    font-size: 0.84rem;
   }
 }
 
