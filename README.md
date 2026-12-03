@@ -74,3 +74,7 @@
 ## [2026-12-02 13:48] 업데이트 이력 (Commit ID: afb10ad)
 - **수정 내용**: 덱 · 카드 관리 강화(`js/storage.js`, `js/sync.js`, `index.html`, `css/style.css`, `js/app.js`, `README.md`) — 1단계 폴더 생성·이름 변경·접기/펼치기·안전 삭제(미분류 이동) 및 GitHub Gist 하위 호환 동기화, 사이드바 덱·관리 뷰 카드 드래그(`⋮⋮`) 및 `▲`/`▼` 순서 변경, 학습 화면 `+ 카드 추가`·`🗑 즉시 삭제`, 카드 관리 상태/북마크 필터·빠른 편집 모드(상단 빠른 추가 + 인라인 blur 자동 저장)·일괄 선택 모드(상태·북마크·다른 덱 이동/복사 `#transfer-modal`·선택 삭제), 단일/일괄/덱 삭제 및 이동 시 5초 `[실행 취소]` Undo 토스트 구현
 - **검증 결과**: `node --check` 5개 JS 모듈 구문 오류 0건, Node CLI 통합 테스트(161개 DOM ID 100% 매칭, `Storage` 폴더·순서·일괄·Undo 스냅샷 복원, `Sync` `folders` 포함 및 구버전 하위 호환 파싱) 전체 통과, `impeccable.cmd detect --no-advisory .` 안티패턴 0건, `impeccable.cmd doctor` `No drift found`
+
+## [2026-12-03 12:14] 업데이트 이력 (Commit ID: 653eeae)
+- **수정 내용**: 전체화면 프리젠테이션 모드 추가 및 일반 학습 카드 화면 1.5배 확대(`js/storage.js`, `index.html`, `css/style.css`, `js/app.js`, `README.md`) — 학습 영역 최대 너비 `900px` → `1350px`(1.5배) 확대 및 카드 `max-height` 상한 해제·5단계 적응형 글씨 크기 상향, 학습 툴바 `▶ 프리젠테이션`(`P`) 진입 및 시작 설정 모달(현재 필터·순서·방향 유지, `처음부터`/`현재 카드부터`, 앞·뒷면 분리 시간 `0.5초` 단위 + 프리셋, 수동 넘김, 자동 TTS 타이머 우선 전환, 무한 반복, `localStorage` 자동 저장), Fullscreen API + 오버레이 폴백, 상단 카운트다운 진행선·하단 상시 컨트롤·중립 슬라이드 카드(북마크·수동 TTS·전용 단축키/스와이프) 구현
+- **검증 결과**: `node --check` 5개 JS 모듈 구문 오류 0건, Node CLI 단위 테스트(200개 DOM ID 100% 매칭, 10개 모달 ID 일치, `Storage.sanitizePresentationSettings` 경계값·구버전 호환·저장/재로드 및 CSS 확대 규칙) 전체 통과, `impeccable.cmd detect --no-advisory .` 안티패턴 0건, `impeccable.cmd doctor` `No drift found`
