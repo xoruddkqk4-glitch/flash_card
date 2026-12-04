@@ -9,6 +9,7 @@
   const Storage = App.Storage;
   const TTS = App.TTS;
   const Sync = App.Sync;
+  const Print = App.Print;
 
   let state = null;
   let syncConfig = null;
@@ -35,6 +36,8 @@
   let pendingConfirmCallback = null;
   let presSetupStartFrom = 'first';
   let presJustSwiped = false;
+  let draftPrintSettings = null;
+  let printPreviewSpreadIndex = 0;
   const presentation = {
     active: false,
     deckId: null,
@@ -57,7 +60,8 @@
   };
   const MODAL_IDS = [
     'import-modal', 'card-modal', 'deck-rename-modal', 'folder-modal', 'transfer-modal',
-    'tts-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal'
+    'tts-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal',
+    'print-modal'
   ];
 
   const dom = {};
@@ -71,7 +75,7 @@
       'sidebar-backdrop', 'deck-sidebar', 'btn-close-sidebar', 'btn-open-sidebar',
       'btn-new-deck', 'btn-new-folder', 'deck-list', 'btn-sidebar-upload-txt', 'active-deck-title',
       'view-tabs', 'tab-study', 'tab-manage', 'font-scale-control',
-      'btn-sync', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
+      'btn-sync', 'btn-print', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
       'empty-state', 'btn-empty-paste', 'btn-empty-upload', 'btn-empty-sync',
       'study-view', 'count-all', 'count-unknown', 'count-bookmarked',
       'btn-shuffle', 'label-shuffle', 'btn-reverse', 'label-reverse', 'btn-study-add-card', 'btn-presentation',
@@ -118,6 +122,12 @@
       'pres-card', 'pres-watermark', 'pres-card-body', 'pres-card-text',
       'pres-complete', 'pres-complete-title', 'pres-complete-desc', 'btn-pres-restart', 'btn-pres-complete-exit',
       'btn-pres-prev', 'btn-pres-play-pause', 'btn-pres-next', 'btn-pres-mode-toggle', 'btn-pres-exit',
+      'print-modal', 'print-mode-desc', 'print-flip-row', 'print-filter-select',
+      'btn-print-col-2', 'btn-print-col-4',
+      'btn-print-density-large', 'btn-print-density-medium', 'btn-print-density-compact',
+      'print-show-guides', 'print-show-meta', 'print-summary-badge', 'print-preview-stage',
+      'btn-print-preview-prev', 'print-preview-label', 'btn-print-preview-next',
+      'btn-print-execute', 'print-root',
       'toast', 'toast-message', 'btn-toast-undo'
     ];
     ids.forEach(function (id) {
@@ -1181,6 +1191,7 @@
     const deck = Storage.getActiveDeck(state);
 
     if (!deck) {
+      dom['btn-print'].disabled = true;
       dom['active-deck-title'].textContent = '플래시카드';
       dom['view-tabs'].classList.add('hidden');
       dom['empty-state'].classList.remove('hidden');
@@ -1189,6 +1200,7 @@
       return;
     }
 
+    dom['btn-print'].disabled = deck.cards.length === 0;
     dom['active-deck-title'].textContent = deck.name;
     dom['view-tabs'].classList.remove('hidden');
     dom['empty-state'].classList.add('hidden');
@@ -2623,6 +2635,138 @@
   }
 
   /* =========================================================
+     카드 인쇄 / PDF 저장 모달 & 실시간 미리보기
+     ========================================================= */
+  const PRINT_MODE_DESCRIPTIONS = {
+    duplex: '홀수쪽에 앞면, 짝수쪽에 뒷면을 자동 미러링 배치해 양면 인쇄 후 재단할 수 있습니다.',
+    folding: '한 카드 안에 앞·뒷면을 나란히 배치해 잘라서 반으로 접어 쓰는 플래시카드입니다.',
+    sheet: '앞면과 뒷면을 한눈에 나란히 보는 단어장·학습지 표 형식으로 출력합니다.'
+  };
+
+  function populatePrintFilterOptions(deck, selectedFilter) {
+    const counts = Storage.getDeckCounts(deck);
+    const options = [
+      { value: 'all', label: '전체 카드 (' + counts.total + '장)' },
+      { value: 'unknown', label: '오답만 · 몰라요 (' + counts.unknown + '장)' },
+      { value: 'bookmarked', label: '북마크만 (' + counts.bookmarked + '장)' },
+      { value: 'unseen', label: '미체크만 (' + counts.unseen + '장)' },
+      { value: 'known', label: '알아요만 (' + counts.known + '장)' }
+    ];
+    const select = dom['print-filter-select'];
+    select.innerHTML = '';
+    options.forEach(function (opt) {
+      const el = document.createElement('option');
+      el.value = opt.value;
+      el.textContent = opt.label;
+      select.appendChild(el);
+    });
+    select.value = selectedFilter || 'all';
+  }
+
+  function syncPrintModalUI() {
+    if (!draftPrintSettings) return;
+    const mode = draftPrintSettings.mode;
+    const cols = draftPrintSettings.columns;
+
+    dom['print-modal'].querySelectorAll('[data-print-mode]').forEach(function (btn) {
+      const active = btn.getAttribute('data-print-mode') === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    dom['print-mode-desc'].textContent = PRINT_MODE_DESCRIPTIONS[mode] || '';
+    dom['print-flip-row'].classList.toggle('hidden', mode !== 'duplex');
+
+    dom['print-modal'].querySelectorAll('[data-print-flip]').forEach(function (btn) {
+      const active = btn.getAttribute('data-print-flip') === draftPrintSettings.flipEdge;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    dom['btn-print-col-2'].textContent = mode === 'sheet' ? '1단 (2열)' : '2열';
+    dom['btn-print-col-4'].textContent = mode === 'sheet' ? '2단 (4열)' : '4열';
+    dom['print-modal'].querySelectorAll('[data-print-columns]').forEach(function (btn) {
+      const active = Number(btn.getAttribute('data-print-columns')) === cols;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const largeSpec = Print.getGridSpec(mode, cols, 'large');
+    const medSpec = Print.getGridSpec(mode, cols, 'medium');
+    const compactSpec = Print.getGridSpec(mode, cols, 'compact');
+    dom['btn-print-density-large'].textContent = largeSpec.shortLabel;
+    dom['btn-print-density-medium'].textContent = medSpec.shortLabel;
+    dom['btn-print-density-compact'].textContent = compactSpec.shortLabel;
+
+    dom['print-modal'].querySelectorAll('[data-print-density]').forEach(function (btn) {
+      const active = btn.getAttribute('data-print-density') === draftPrintSettings.density;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    dom['print-show-guides'].checked = Boolean(draftPrintSettings.showGuides);
+    dom['print-show-meta'].checked = Boolean(draftPrintSettings.showMeta);
+  }
+
+  function renderPrintPreview() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || !draftPrintSettings) return;
+
+    const preview = Print.buildPreviewPages(deck, draftPrintSettings, printPreviewSpreadIndex);
+    printPreviewSpreadIndex = preview.spreadIndex;
+
+    const stage = dom['print-preview-stage'];
+    stage.innerHTML = '';
+    stage.appendChild(preview.element);
+
+    dom['print-summary-badge'].textContent = preview.cardCount + '장 · 총 ' + preview.totalPages + '쪽';
+    dom['print-preview-label'].textContent = preview.rangeLabel;
+    dom['btn-print-preview-prev'].disabled = preview.totalSpreads <= 1 || preview.spreadIndex <= 0;
+    dom['btn-print-preview-next'].disabled = preview.totalSpreads <= 1 || preview.spreadIndex >= preview.totalSpreads - 1;
+    dom['btn-print-execute'].disabled = preview.cardCount === 0;
+  }
+
+  function openPrintModal() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || deck.cards.length === 0) {
+      showToast('출력할 카드가 있는 덱을 먼저 선택해 주세요.');
+      return;
+    }
+
+    draftPrintSettings = Storage.sanitizePrintSettings(state.settings.print);
+    printPreviewSpreadIndex = 0;
+    populatePrintFilterOptions(deck, draftPrintSettings.filter);
+    syncPrintModalUI();
+    renderPrintPreview();
+    openModal('print-modal');
+  }
+
+  function clearPrintRoot() {
+    if (dom['print-root']) {
+      dom['print-root'].innerHTML = '';
+    }
+  }
+
+  function executePrint() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || !draftPrintSettings) return;
+
+    const nextSettings = Storage.sanitizePrintSettings(draftPrintSettings);
+    const items = Print.filterCardsForPrint(deck, nextSettings.filter);
+    if (items.length === 0) {
+      showToast('선택한 조건에 출력할 카드가 없습니다.');
+      return;
+    }
+
+    state.settings.print = nextSettings;
+    persistState({ skipAutoSync: true });
+
+    clearPrintRoot();
+    dom['print-root'].appendChild(Print.buildPrintDocumentFragment(deck, nextSettings));
+    window.print();
+  }
+
+  /* =========================================================
      이벤트 바인딩 (클릭, 단축키, 모바일 스와이프)
      ========================================================= */
   function bindEvents() {
@@ -2698,6 +2842,7 @@
     dom['btn-sync'].addEventListener('click', function () {
       openSyncModal('cloud');
     });
+    dom['btn-print'].addEventListener('click', openPrintModal);
     dom['btn-tts-settings'].addEventListener('click', function () {
       openModal('tts-modal');
     });
@@ -3049,6 +3194,70 @@
       });
     });
     dom['btn-pres-start'].addEventListener('click', startPresentationFromSetup);
+
+    // 카드 인쇄 / PDF 저장 모달
+    dom['print-modal'].querySelectorAll('[data-print-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!draftPrintSettings) return;
+        draftPrintSettings.mode = btn.getAttribute('data-print-mode');
+        printPreviewSpreadIndex = 0;
+        syncPrintModalUI();
+        renderPrintPreview();
+      });
+    });
+    dom['print-modal'].querySelectorAll('[data-print-flip]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!draftPrintSettings) return;
+        draftPrintSettings.flipEdge = btn.getAttribute('data-print-flip');
+        syncPrintModalUI();
+        renderPrintPreview();
+      });
+    });
+    dom['print-modal'].querySelectorAll('[data-print-columns]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!draftPrintSettings) return;
+        draftPrintSettings.columns = Number(btn.getAttribute('data-print-columns')) === 4 ? 4 : 2;
+        printPreviewSpreadIndex = 0;
+        syncPrintModalUI();
+        renderPrintPreview();
+      });
+    });
+    dom['print-modal'].querySelectorAll('[data-print-density]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!draftPrintSettings) return;
+        draftPrintSettings.density = btn.getAttribute('data-print-density');
+        printPreviewSpreadIndex = 0;
+        syncPrintModalUI();
+        renderPrintPreview();
+      });
+    });
+    dom['print-filter-select'].addEventListener('change', function () {
+      if (!draftPrintSettings) return;
+      draftPrintSettings.filter = dom['print-filter-select'].value;
+      printPreviewSpreadIndex = 0;
+      renderPrintPreview();
+    });
+    dom['print-show-guides'].addEventListener('change', function () {
+      if (!draftPrintSettings) return;
+      draftPrintSettings.showGuides = dom['print-show-guides'].checked;
+      renderPrintPreview();
+    });
+    dom['print-show-meta'].addEventListener('change', function () {
+      if (!draftPrintSettings) return;
+      draftPrintSettings.showMeta = dom['print-show-meta'].checked;
+      renderPrintPreview();
+    });
+    dom['btn-print-preview-prev'].addEventListener('click', function () {
+      if (printPreviewSpreadIndex <= 0) return;
+      printPreviewSpreadIndex -= 1;
+      renderPrintPreview();
+    });
+    dom['btn-print-preview-next'].addEventListener('click', function () {
+      printPreviewSpreadIndex += 1;
+      renderPrintPreview();
+    });
+    dom['btn-print-execute'].addEventListener('click', executePrint);
+    window.addEventListener('afterprint', clearPrintRoot);
     dom['presentation-setup-modal'].addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && document.activeElement && document.activeElement.tagName === 'INPUT') {
         e.preventDefault();

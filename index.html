@@ -10,6 +10,7 @@
   <script src="js/storage.js" defer></script>
   <script src="js/tts.js" defer></script>
   <script src="js/sync.js" defer></script>
+  <script src="js/print.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -69,6 +70,7 @@
 
           <div class="topbar-icons">
             <button id="btn-sync" class="icon-btn sync-trigger-btn" type="button" title="온라인 동기화 (GitHub Gist)" aria-label="온라인 동기화">☁</button>
+            <button id="btn-print" class="icon-btn" type="button" title="카드 인쇄 / PDF 저장" aria-label="카드 인쇄 / PDF 저장">🖨</button>
             <button id="btn-tts-settings" class="icon-btn" type="button" title="음성(TTS) 설정" aria-label="음성(TTS) 설정">🔊</button>
             <button id="btn-help" class="icon-btn" type="button" title="단축키 및 사용 안내 (?)" aria-label="단축키 도움말">?</button>
             <button id="btn-theme-toggle" class="icon-btn" type="button" title="테마 전환" aria-label="라이트/다크 테마 전환">🌙</button>
@@ -745,6 +747,95 @@
     </div>
   </div>
 
+  <!-- 모달 11: 카드 인쇄 / PDF 저장 -->
+  <div id="print-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="print-modal-title">
+    <div class="modal-backdrop" data-close-modal="print-modal"></div>
+    <div class="modal-panel modal-print">
+      <div class="modal-header">
+        <h2 id="print-modal-title">🖨 카드 인쇄 / PDF 저장</h2>
+        <button class="icon-btn" type="button" data-close-modal="print-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body print-modal-body">
+        <div class="print-settings-pane">
+          <div class="form-row">
+            <span class="field-label">출력 방식</span>
+            <div class="segmented-control print-mode-group" role="group" aria-label="출력 방식">
+              <button class="segmented-btn active" type="button" data-print-mode="duplex" aria-pressed="true">양면 카드</button>
+              <button class="segmented-btn" type="button" data-print-mode="folding" aria-pressed="false">접이식 카드</button>
+              <button class="segmented-btn" type="button" data-print-mode="sheet" aria-pressed="false">2열 단어장</button>
+            </div>
+            <p id="print-mode-desc" class="print-mode-desc"></p>
+          </div>
+
+          <div id="print-flip-row" class="form-row">
+            <span class="field-label">양면 넘김 방향</span>
+            <div class="segmented-control print-flip-group" role="group" aria-label="양면 넘김 방향">
+              <button class="segmented-btn active" type="button" data-print-flip="long" aria-pressed="true">긴 변 넘김 (기본)</button>
+              <button class="segmented-btn" type="button" data-print-flip="short" aria-pressed="false">짧은 변 넘김</button>
+            </div>
+            <p class="print-flip-hint">프린터 인쇄 창에서 양면 인쇄 넘김 방향을 동일하게 선택해 주세요.</p>
+          </div>
+
+          <div class="form-row">
+            <label class="field-label" for="print-filter-select">출력 대상 카드</label>
+            <select id="print-filter-select" class="select">
+              <option value="all">전체 카드</option>
+              <option value="unknown">오답만 (몰라요)</option>
+              <option value="bookmarked">북마크만</option>
+              <option value="unseen">미체크만</option>
+              <option value="known">알아요만</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <span class="field-label">배치 열 수 (A4 세로)</span>
+            <div class="segmented-control print-col-group" role="group" aria-label="배치 열 수">
+              <button id="btn-print-col-2" class="segmented-btn active" type="button" data-print-columns="2" aria-pressed="true">2열</button>
+              <button id="btn-print-col-4" class="segmented-btn" type="button" data-print-columns="4" aria-pressed="false">4열</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <span class="field-label">페이지당 카드 수</span>
+            <div class="segmented-control print-density-group" role="group" aria-label="페이지당 카드 수">
+              <button id="btn-print-density-large" class="segmented-btn" type="button" data-print-density="large" aria-pressed="false">6장 (2×3)</button>
+              <button id="btn-print-density-medium" class="segmented-btn active" type="button" data-print-density="medium" aria-pressed="true">8장 (2×4)</button>
+              <button id="btn-print-density-compact" class="segmented-btn" type="button" data-print-density="compact" aria-pressed="false">10장 (2×5)</button>
+            </div>
+          </div>
+
+          <div class="form-row print-checks-row">
+            <label class="checkbox-row" for="print-show-guides">
+              <input id="print-show-guides" type="checkbox" checked>
+              <span>재단선 · 접는선 표시</span>
+            </label>
+            <label class="checkbox-row" for="print-show-meta">
+              <input id="print-show-meta" type="checkbox" checked>
+              <span>카드 번호(#1) 및 Q/A 구분 표시</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="print-preview-pane">
+          <div class="print-preview-topbar">
+            <span class="print-preview-title">A4 세로 실시간 미리보기</span>
+            <span id="print-summary-badge" class="print-summary-badge tabular-nums">0장 · 총 0쪽</span>
+          </div>
+          <div id="print-preview-stage" class="print-preview-stage"></div>
+          <div class="print-preview-nav">
+            <button id="btn-print-preview-prev" class="btn btn-secondary btn-sm" type="button">← 이전</button>
+            <span id="print-preview-label" class="print-preview-label tabular-nums">0 / 0쪽</span>
+            <button id="btn-print-preview-next" class="btn btn-secondary btn-sm" type="button">다음 →</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="print-modal">취소</button>
+        <button id="btn-print-execute" class="btn btn-primary" type="button">🖨 인쇄 / PDF 저장</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 전체화면 프리젠테이션 오버레이 -->
   <div id="presentation-overlay" class="presentation-overlay hidden" role="dialog" aria-modal="true" aria-label="프리젠테이션 모드">
     <header class="pres-topbar">
@@ -794,6 +885,9 @@
       <button id="btn-pres-exit" class="btn btn-ghost pres-exit-btn" type="button" title="프리젠테이션 종료 (Esc)">종료</button>
     </footer>
   </div>
+
+  <!-- 인쇄 전용 출력 컨테이너 (화면에서는 숨김) -->
+  <div id="print-root" class="print-root" aria-hidden="true"></div>
 
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite">

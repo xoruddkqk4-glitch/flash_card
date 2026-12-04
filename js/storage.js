@@ -64,6 +64,36 @@
     };
   }
 
+  const VALID_PRINT_MODES = { duplex: true, folding: true, sheet: true };
+  const VALID_PRINT_DENSITIES = { large: true, medium: true, compact: true };
+  const VALID_PRINT_FILTERS = { all: true, unknown: true, bookmarked: true, unseen: true, known: true };
+
+  function createDefaultPrintSettings() {
+    return {
+      mode: 'duplex',
+      flipEdge: 'long',
+      columns: 2,
+      density: 'medium',
+      filter: 'all',
+      showGuides: true,
+      showMeta: true
+    };
+  }
+
+  function sanitizePrintSettings(raw) {
+    const defaults = createDefaultPrintSettings();
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      mode: VALID_PRINT_MODES[src.mode] ? src.mode : defaults.mode,
+      flipEdge: src.flipEdge === 'short' ? 'short' : defaults.flipEdge,
+      columns: Number(src.columns) === 4 ? 4 : 2,
+      density: VALID_PRINT_DENSITIES[src.density] ? src.density : defaults.density,
+      filter: VALID_PRINT_FILTERS[src.filter] ? src.filter : defaults.filter,
+      showGuides: typeof src.showGuides === 'boolean' ? src.showGuides : defaults.showGuides,
+      showMeta: typeof src.showMeta === 'boolean' ? src.showMeta : defaults.showMeta
+    };
+  }
+
   function createDefaultState() {
     return {
       version: 1,
@@ -76,7 +106,8 @@
         ttsLangFront: 'auto',
         ttsLangBack: 'auto',
         ttsRate: 1.0,
-        presentation: createDefaultPresentationSettings()
+        presentation: createDefaultPresentationSettings(),
+        print: createDefaultPrintSettings()
       }
     };
   }
@@ -219,7 +250,8 @@
           ttsLangFront: typeof rawSettings.ttsLangFront === 'string' ? rawSettings.ttsLangFront : 'auto',
           ttsLangBack: typeof rawSettings.ttsLangBack === 'string' ? rawSettings.ttsLangBack : 'auto',
           ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0,
-          presentation: sanitizePresentationSettings(rawSettings.presentation)
+          presentation: sanitizePresentationSettings(rawSettings.presentation),
+          print: sanitizePrintSettings(rawSettings.print)
         }
       };
     } catch (err) {
@@ -837,6 +869,8 @@
     createDefaultState: createDefaultState,
     createDefaultPresentationSettings: createDefaultPresentationSettings,
     sanitizePresentationSettings: sanitizePresentationSettings,
+    createDefaultPrintSettings: createDefaultPrintSettings,
+    sanitizePrintSettings: sanitizePrintSettings,
     loadState: loadState,
     saveState: saveState,
     getActiveDeck: getActiveDeck,
