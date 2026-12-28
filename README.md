@@ -116,3 +116,7 @@
 ## [2026-12-29 00:36] 업데이트 이력 (Commit ID: 7c915ea)
 - **수정 내용**: 왼쪽 덱 패널 아코디언 접기/펼치기 및 오른쪽 패널 전체 너비 확장 구현 (`index.html`, `css/style.css`, `js/storage.js`, `js/app.js`, `README.md`) — `#app-shell`·`.sidebar-inner` 래퍼 및 PC 전용 접기(`#btn-collapse-sidebar`)/펼치기(`#btn-expand-sidebar`) 버튼·`[` 단축키 추가, `901px` 이상에서 `.sidebar-collapsed` 시 가로 아코디언 전환(`width: 0`, `translateX(-272px)`)과 `.study-view`/`.manage-view` `max-width: none` 전체 화면 확장, `state.settings.sidebarCollapsed` `localStorage` 영속화 및 `900px` 이하 모바일 드로어 유지
 - **검증 결과**: `node --check` 8개 JS 모듈 구문 오류 0건(`NODE_CHECK_8_OK`), 312개 DOM ID 100% 일치 확인(`DOM_IDS_OK: 312`), Node CLI 단위 테스트(`STORAGE_SIDEBAR_COLLAPSED_OK`, `CSS_ACCORDION_OK`, `APP_SIDEBAR_BINDINGS_OK`) 전체 통과
+
+## [2026-12-29 00:47] 업데이트 이력 (Commit ID: 2bb4d17)
+- **수정 내용**: 학습 화면 상단바·툴바 레이아웃 재배치 (`index.html`, `css/style.css`, `js/app.js`, `README.md`) — 카드 필터(`전체`/`오답만`/`북마크`) 및 단어 세트 선택(`#study-set-size`·직접 입력 `n개씩`·`#study-set-index`)을 `<header class="topbar">` 중앙(`#topbar-study-filters`, 학습 탭 전용 노출)으로 이동하고, 4종 능동 학습 버튼(`.quiz-launch-bar`: `뜻 고르기`·`빈칸 쓰기`·`짝 맞추기`·`테스트`)을 `.study-toolbar` 좌측으로 배치하여 툴바 여유 공간 확보 및 데스크톱/모바일(`<= 900px`) 반응형 정렬 적용
+- **검증 결과**: `node --check js/app.js` 통과, 구조·CSS·313개 DOM ID 100% 일치 확인(`ALL_CHECKS_OK: 313`)
