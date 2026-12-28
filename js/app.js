@@ -50,7 +50,12 @@
     active: false,
     tiles: [],
     pairs: 0,
+    boardPairs: 10,
+    goalPairs: 10,
+    boardMatchedCount: 0,
     matchedCount: 0,
+    cardQueue: [],
+    poolCards: [],
     selectedIndex: -1,
     locked: false,
     mistakes: 0,
@@ -164,8 +169,9 @@
       'btn-print-execute', 'print-root',
       'quiz-count-meaning', 'btn-mode-meaning', 'quiz-count-cloze', 'btn-mode-cloze',
       'btn-mode-match', 'quiz-count-test', 'btn-mode-test',
+      'activity-toolbar-actions', 'btn-activity-exit',
       'quiz-stage', 'quiz-mode-badge', 'quiz-progress-text', 'quiz-stat-correct', 'quiz-stat-wrong',
-      'quiz-side-picker', 'quiz-from-side', 'quiz-to-side', 'btn-quiz-exit',
+      'quiz-side-picker', 'quiz-from-side', 'quiz-to-side',
       'quiz-question-card', 'quiz-type-badge', 'quiz-hint-badge', 'quiz-prompt-body', 'quiz-prompt-text',
       'quiz-options', 'quiz-typed-wrap', 'quiz-typed-input', 'btn-quiz-submit', 'btn-quiz-giveup', 'quiz-footer-hint',
       'quiz-feedback', 'quiz-feedback-status', 'quiz-bookmark-chip', 'quiz-feedback-detail',
@@ -173,8 +179,8 @@
       'quiz-result-view', 'quiz-result-title', 'quiz-res-accuracy', 'quiz-res-correct', 'quiz-res-wrong', 'quiz-res-time',
       'quiz-res-breakdown', 'quiz-wrong-list',
       'btn-quiz-retry-wrong', 'btn-quiz-study-bookmarked', 'btn-quiz-mark-unknown', 'btn-quiz-restart', 'btn-quiz-done-exit',
-      'match-stage', 'match-timer', 'match-penalty-pop', 'match-best-badge', 'match-progress-badge',
-      'match-pair-select', 'match-from-side', 'match-to-side', 'btn-match-restart', 'btn-match-exit',
+      'match-stage', 'match-timer', 'match-penalty-pop', 'match-best-badge', 'match-matched-count',
+      'match-goal-select', 'match-from-side', 'match-to-side', 'btn-match-restart',
       'match-board', 'match-result-view', 'match-result-title', 'match-result-time', 'match-result-record-badge',
       'match-result-meta', 'match-history-list', 'btn-match-play-again', 'btn-match-done-exit',
       'toast', 'toast-message', 'btn-toast-undo'
@@ -277,7 +283,7 @@
     if (dom['quiz-count-meaning']) dom['quiz-count-meaning'].value = String(quizCfg.meaningCount);
     if (dom['quiz-count-cloze']) dom['quiz-count-cloze'].value = String(quizCfg.clozeCount);
     if (dom['quiz-count-test']) dom['quiz-count-test'].value = String(quizCfg.testCount);
-    if (dom['match-pair-select']) dom['match-pair-select'].value = String(quizCfg.matchPairs);
+    if (dom['match-goal-select']) dom['match-goal-select'].value = String(quizCfg.matchGoalPairs);
 
     applySidebarCollapsedState();
   }
@@ -1015,11 +1021,13 @@
       dom['btn-presentation'].disabled = orderLen === 0;
     }
 
-    // 퀴즈/짝 맞추기 모드 버튼 활성화 표시
+    // 퀴즈/짝 맞추기 모드 버튼 활성화 및 테스트 우측 액션(카드 학습으로 / 다시 시작) 표시
     if (dom['btn-mode-meaning']) dom['btn-mode-meaning'].classList.toggle('active', activeActivity === 'meaning');
     if (dom['btn-mode-cloze']) dom['btn-mode-cloze'].classList.toggle('active', activeActivity === 'cloze');
     if (dom['btn-mode-match']) dom['btn-mode-match'].classList.toggle('active', activeActivity === 'match');
     if (dom['btn-mode-test']) dom['btn-mode-test'].classList.toggle('active', activeActivity === 'test');
+    if (dom['activity-toolbar-actions']) dom['activity-toolbar-actions'].classList.toggle('hidden', activeActivity === 'cards');
+    if (dom['btn-match-restart']) dom['btn-match-restart'].classList.toggle('hidden', activeActivity !== 'match');
 
     const progressRow = dom['study-view'].querySelector('.progress-row');
     if (activeActivity !== 'cards') {
@@ -2488,7 +2496,9 @@
   function renderMatchBoard() {
     const board = dom['match-board'];
     board.innerHTML = '';
-    dom['match-progress-badge'].textContent = matchGame.matchedCount + ' / ' + matchGame.pairs + '쌍';
+    if (dom['match-matched-count']) {
+      dom['match-matched-count'].textContent = String(matchGame.matchedCount);
+    }
 
     matchGame.tiles.forEach(function (tile, idx) {
       const btn = document.createElement('button');
@@ -2504,6 +2514,22 @@
       });
       board.appendChild(btn);
     });
+  }
+
+  function dealNextMatchBoard(deck) {
+    const result = Quiz.buildMatchTiles(deck, matchGame.poolCards, {
+      boardPairs: 10,
+      fromSide: matchGame.fromSide,
+      toSide: matchGame.toSide,
+      queue: matchGame.cardQueue
+    });
+    matchGame.tiles = result.tiles.map(function (t) {
+      return Object.assign({}, t, { matched: false });
+    });
+    matchGame.boardPairs = result.boardPairs;
+    matchGame.pairs = result.boardPairs;
+    matchGame.boardMatchedCount = 0;
+    matchGame.selectedIndex = -1;
   }
 
   function startMatchMode() {
@@ -2527,24 +2553,30 @@
     populateSideDropdown(dom['match-from-side'], deck, fromSide);
     populateSideDropdown(dom['match-to-side'], deck, toSide);
 
-    const poolCards = getStudyFilterPoolCards(deck);
-    const result = Quiz.buildMatchTiles(deck, poolCards.length >= 2 ? poolCards : deck.cards, {
-      pairCount: quizCfg.matchPairs,
-      fromSide: fromSide,
-      toSide: toSide
+    const rawPool = getStudyFilterPoolCards(deck);
+    const candidatePool = rawPool.length >= 2 ? rawPool : deck.cards;
+    const eligible = candidatePool.filter(function (c) {
+      const sides = getCardSides(deck, c);
+      return sides[fromSide].trim() !== '' && sides[toSide].trim() !== '';
     });
-    if (result.pairs < 2) {
+    if (eligible.length < 2) {
       showToast('선택한 면에 내용이 있는 카드가 2장 이상 필요합니다.');
       return;
     }
 
+    if (dom['match-goal-select']) {
+      const allOpt = dom['match-goal-select'].querySelector('option[value="0"]');
+      if (allOpt) allOpt.textContent = '전체 (' + eligible.length + '쌍)';
+      dom['match-goal-select'].value = String(quizCfg.matchGoalPairs);
+    }
+
+    const goalPairs = quizCfg.matchGoalPairs === 0 ? eligible.length : quizCfg.matchGoalPairs;
+
     matchGame.active = true;
-    matchGame.tiles = result.tiles.map(function (t) {
-      return Object.assign({}, t, { matched: false });
-    });
-    matchGame.pairs = result.pairs;
+    matchGame.poolCards = eligible;
+    matchGame.cardQueue = Storage.shuffleArray(eligible);
+    matchGame.goalPairs = goalPairs;
     matchGame.matchedCount = 0;
-    matchGame.selectedIndex = -1;
     matchGame.locked = false;
     matchGame.mistakes = 0;
     matchGame.penaltyMs = 0;
@@ -2552,6 +2584,8 @@
     matchGame.finished = false;
     matchGame.fromSide = fromSide;
     matchGame.toSide = toSide;
+
+    dealNextMatchBoard(deck);
 
     const recs = Storage.sanitizeMatchRecords(deck.matchRecords);
     dom['match-best-badge'].textContent = recs.bestTimeMs
@@ -2591,9 +2625,20 @@
       tile.matched = true;
       matchGame.selectedIndex = -1;
       matchGame.matchedCount++;
+      matchGame.boardMatchedCount++;
       renderMatchBoard();
-      if (matchGame.matchedCount >= matchGame.pairs) {
+
+      if (matchGame.matchedCount >= matchGame.goalPairs) {
         finishMatchGame();
+      } else if (matchGame.boardMatchedCount >= matchGame.boardPairs) {
+        const deck = Storage.getActiveDeck(state);
+        matchGame.locked = true;
+        setTimeout(function () {
+          if (!matchGame.active || matchGame.finished || !deck) return;
+          dealNextMatchBoard(deck);
+          matchGame.locked = false;
+          renderMatchBoard();
+        }, 220);
       }
       return;
     }
@@ -2629,7 +2674,7 @@
     const totalMs = Math.round(matchGame.elapsedMs + matchGame.penaltyMs);
     updateMatchTimerUI();
 
-    const rec = deck ? Storage.recordMatchResult(deck, totalMs, matchGame.pairs, matchGame.mistakes) : null;
+    const rec = deck ? Storage.recordMatchResult(deck, totalMs, matchGame.goalPairs, matchGame.mistakes) : null;
     if (deck) persistState();
 
     dom['match-board'].classList.add('hidden');
@@ -2651,7 +2696,7 @@
     }
 
     dom['match-result-meta'].textContent =
-      matchGame.pairs + '쌍 완료 · 실수 ' + matchGame.mistakes + '회'
+      matchGame.goalPairs + '쌍 완료 · 실수 ' + matchGame.mistakes + '회'
       + (matchGame.penaltyMs > 0 ? ' (페널티 +' + formatDurationSec(matchGame.penaltyMs) + ')' : '');
 
     const histEl = dom['match-history-list'];
@@ -4488,7 +4533,7 @@
     }
 
     // 퀴즈 스테이지 컨트롤
-    dom['btn-quiz-exit'].addEventListener('click', exitActivity);
+    dom['btn-activity-exit'].addEventListener('click', exitActivity);
     dom['btn-quiz-done-exit'].addEventListener('click', exitActivity);
     dom['btn-quiz-next'].addEventListener('click', advanceQuiz);
     if (dom['btn-quiz-submit']) {
@@ -4554,15 +4599,16 @@
     });
 
     // 짝 맞추기 스테이지 컨트롤
-    dom['btn-match-exit'].addEventListener('click', exitActivity);
     dom['btn-match-done-exit'].addEventListener('click', exitActivity);
     dom['btn-match-restart'].addEventListener('click', startMatchMode);
     dom['btn-match-play-again'].addEventListener('click', startMatchMode);
-    dom['match-pair-select'].addEventListener('change', function () {
-      state.settings.quiz.matchPairs = Number(dom['match-pair-select'].value) || 6;
-      persistState({ skipAutoSync: true });
-      startMatchMode();
-    });
+    if (dom['match-goal-select']) {
+      dom['match-goal-select'].addEventListener('change', function () {
+        state.settings.quiz.matchGoalPairs = Number(dom['match-goal-select'].value);
+        persistState({ skipAutoSync: true });
+        startMatchMode();
+      });
+    }
     dom['match-from-side'].addEventListener('change', function () {
       if (Number(dom['match-from-side'].value) === Number(dom['match-to-side'].value)) {
         dom['match-to-side'].value = String(matchGame.fromSide);

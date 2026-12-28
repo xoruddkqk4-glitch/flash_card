@@ -240,6 +240,7 @@
 
   const VALID_QUIZ_COUNTS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
   const VALID_MATCH_PAIRS = { 6: true, 8: true, 10: true };
+  const VALID_MATCH_GOALS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
 
   function createDefaultQuizSettings() {
     return {
@@ -248,7 +249,8 @@
       testCount: 10,
       meaningFromSide: 0,
       meaningToSide: 1,
-      matchPairs: 6
+      matchPairs: 10,
+      matchGoalPairs: 10
     };
   }
 
@@ -270,6 +272,8 @@
     if (toSide === fromSide) toSide = fromSide === 0 ? 1 : 0;
 
     const matchPairs = VALID_MATCH_PAIRS[Number(src.matchPairs)] ? Number(src.matchPairs) : d.matchPairs;
+    const rawGoal = Number(src.matchGoalPairs);
+    const matchGoalPairs = Number.isFinite(rawGoal) && VALID_MATCH_GOALS[rawGoal] ? rawGoal : d.matchGoalPairs;
 
     return {
       meaningCount: pickCount(src.meaningCount, d.meaningCount),
@@ -277,7 +281,8 @@
       testCount: pickCount(src.testCount, d.testCount),
       meaningFromSide: fromSide,
       meaningToSide: toSide,
-      matchPairs: matchPairs
+      matchPairs: matchPairs,
+      matchGoalPairs: matchGoalPairs
     };
   }
 

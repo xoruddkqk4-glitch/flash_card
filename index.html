@@ -205,6 +205,10 @@
               </select>
               <button id="btn-mode-test" class="quiz-mode-btn quiz-mode-btn-accent" type="button" title="뜻 고르기와 빈칸 쓰기 혼합 테스트 (오답 자동 북마크)">테스트</button>
             </div>
+            <div id="activity-toolbar-actions" class="activity-toolbar-actions hidden">
+              <button id="btn-activity-exit" class="btn btn-secondary activity-exit-btn" type="button" title="카드 학습으로 돌아가기 (Esc)">← 카드 학습으로</button>
+              <button id="btn-match-restart" class="btn btn-secondary activity-restart-btn hidden" type="button" title="짝 맞추기 다시 시작 (R)">↺ 다시 시작</button>
+            </div>
           </div>
 
           <div class="study-toggles">
@@ -343,7 +347,6 @@
                 <label class="quiz-side-label" for="quiz-to-side">보기</label>
                 <select id="quiz-to-side" class="input input-sm" aria-label="보기면 선택"></select>
               </div>
-              <button id="btn-quiz-exit" class="btn btn-secondary btn-sm" type="button">← 카드 학습으로</button>
             </div>
           </div>
 
@@ -417,21 +420,25 @@
                 <span id="match-penalty-pop" class="match-penalty-pop hidden">+1.0초</span>
               </div>
               <span id="match-best-badge" class="match-best-badge tabular-nums">🏆 최고 --</span>
-              <span id="match-progress-badge" class="reverse-badge tabular-nums">0 / 6쌍</span>
+              <div class="match-goal-control tabular-nums" aria-label="목표 쌍 진행 및 선택">
+                <span id="match-matched-count" class="match-matched-count">0</span>
+                <span class="match-goal-sep">/</span>
+                <select id="match-goal-select" class="match-goal-select" aria-label="목표 쌍 선택">
+                  <option value="5">5쌍</option>
+                  <option value="10" selected>10쌍</option>
+                  <option value="15">15쌍</option>
+                  <option value="20">20쌍</option>
+                  <option value="30">30쌍</option>
+                  <option value="0">전체</option>
+                </select>
+              </div>
             </div>
             <div class="match-topbar-right">
-              <select id="match-pair-select" class="input input-sm" aria-label="짝 개수 선택">
-                <option value="6">6쌍</option>
-                <option value="8">8쌍</option>
-                <option value="10">10쌍</option>
-              </select>
               <div class="quiz-side-picker">
                 <select id="match-from-side" class="input input-sm" aria-label="짝 맞추기 A면"></select>
                 <span class="cloze-arrow" aria-hidden="true">↔</span>
                 <select id="match-to-side" class="input input-sm" aria-label="짝 맞추기 B면"></select>
               </div>
-              <button id="btn-match-restart" class="btn btn-secondary btn-sm" type="button">↺ 다시 시작</button>
-              <button id="btn-match-exit" class="btn btn-secondary btn-sm" type="button">← 카드 학습으로</button>
             </div>
           </div>
 

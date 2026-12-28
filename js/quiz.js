@@ -856,10 +856,14 @@
   }
 
   /**
-   * 짝 맞추기 게임 타일(2 × K장) 생성
+   * 짝 맞추기 게임 타일(항상 boardPairs × 2장, 기본 10쌍 = 20장 5×4 배열) 생성
+   * - 선택 세트의 단어가 boardPairs보다 적으면 반복 추출하여 20칸을 항상 가득 채움
+   * - options.queue 배열을 전달하면 해당 큐에서 순차 소진(비면 eligible 재셔플 보충)
    */
   function buildMatchTiles(deck, poolCards, options) {
-    if (!deck || !Array.isArray(poolCards)) return { pairs: 0, fromSide: 0, toSide: 1, tiles: [] };
+    if (!deck || !Array.isArray(poolCards)) {
+      return { pairs: 0, boardPairs: 0, eligibleCount: 0, fromSide: 0, toSide: 1, tiles: [] };
+    }
     const opts = options || {};
     const sideCount = deck.sideCount || 2;
     const fromSide = Math.max(0, Math.min(sideCount - 1, Number(opts.fromSide) || 0));
@@ -871,11 +875,33 @@
       return sides[fromSide].trim() !== '' && sides[toSide].trim() !== '';
     });
 
-    const requested = Math.max(2, Math.floor(Number(opts.pairCount) || 6));
-    const pairs = Math.min(requested, eligible.length);
-    const picked = shuffleArray(eligible).slice(0, pairs);
-    const tiles = [];
+    if (eligible.length < 2) {
+      return {
+        pairs: 0,
+        boardPairs: 0,
+        eligibleCount: eligible.length,
+        fromSide: fromSide,
+        toSide: toSide,
+        tiles: []
+      };
+    }
 
+    const boardPairs = Math.max(2, Math.floor(Number(opts.boardPairs || opts.pairCount) || 10));
+    const useQueue = Array.isArray(opts.queue);
+    const localQueue = useQueue ? opts.queue : [];
+    const picked = [];
+
+    for (let i = 0; i < boardPairs; i++) {
+      if (localQueue.length === 0) {
+        const refilled = shuffleArray(eligible);
+        for (let j = 0; j < refilled.length; j++) {
+          localQueue.push(refilled[j]);
+        }
+      }
+      picked.push(localQueue.shift());
+    }
+
+    const tiles = [];
     for (let i = 0; i < picked.length; i++) {
       const card = picked[i];
       const sides = getCardSides(card, sideCount);
@@ -894,7 +920,9 @@
     }
 
     return {
-      pairs: pairs,
+      pairs: boardPairs,
+      boardPairs: boardPairs,
+      eligibleCount: eligible.length,
       fromSide: fromSide,
       toSide: toSide,
       tiles: shuffleArray(tiles)
