@@ -131,6 +131,25 @@
             </button>
           </div>
 
+          <div class="study-set-bar" role="group" aria-label="단어 세트 나누기">
+            <div class="quiz-combo study-set-combo">
+              <select id="study-set-size" class="quiz-count-select" aria-label="세트별 단어 수">
+                <option value="0" selected>전체</option>
+                <option value="10">10개씩</option>
+                <option value="15">15개씩</option>
+                <option value="20">20개씩</option>
+                <option value="30">30개씩</option>
+                <option value="50">50개씩</option>
+                <option value="custom">직접 입력 (n개씩)</option>
+              </select>
+              <div id="study-set-custom-wrap" class="study-set-custom-wrap hidden">
+                <input id="study-set-custom-input" class="study-set-custom-input tabular-nums" type="number" min="1" max="1000" step="1" inputmode="numeric" placeholder="n" aria-label="직접 입력할 세트당 단어 수">
+                <span class="study-set-custom-unit">개씩</span>
+              </div>
+              <select id="study-set-index" class="study-set-index-select hidden" aria-label="학습할 세트 선택"></select>
+            </div>
+          </div>
+
           <div class="quiz-launch-bar" role="group" aria-label="학습 퀴즈 모드">
             <div class="quiz-combo">
               <select id="quiz-count-meaning" class="quiz-count-select" aria-label="뜻 고르기 문항 수">
@@ -239,9 +258,12 @@
             <span id="card-watermark" class="card-watermark" data-letter="Q" aria-hidden="true"></span>
             <div class="card-top">
               <div class="card-badges">
-                <span id="card-face-badge" class="face-badge front">Q · 앞면</span>
+                <div id="card-face-steps" class="card-face-steps" role="tablist" aria-label="카드 면 선택"></div>
                 <span id="card-reverse-badge" class="reverse-badge hidden">역방향</span>
                 <span id="card-status-chip" class="card-status-chip hidden"></span>
+              </div>
+              <div id="card-word-counter" class="card-word-counter tabular-nums" aria-live="polite">
+                <span class="counter-current">1</span><span class="counter-sep"> / </span><span class="counter-total">1</span>
               </div>
               <div class="card-top-actions">
                 <button id="btn-card-tts" class="card-icon-btn" type="button" title="음성 읽기 (V)" aria-label="현재 면 음성 읽기">🔊</button>
@@ -250,8 +272,6 @@
                 <button id="btn-card-delete" class="card-icon-btn" type="button" title="현재 카드 삭제" aria-label="현재 카드 삭제">🗑</button>
               </div>
             </div>
-
-            <div id="card-face-steps" class="card-face-steps hidden" role="tablist" aria-label="카드 면 선택"></div>
 
             <div id="card-body" class="card-body">
               <div id="card-text" class="card-text tier-md"></div>
@@ -316,6 +336,13 @@
               <div id="quiz-prompt-text" class="quiz-prompt-text"></div>
             </div>
             <div id="quiz-options" class="quiz-options" role="group" aria-label="4지 선다 보기"></div>
+            <div id="quiz-typed-wrap" class="quiz-typed-wrap hidden">
+              <div class="quiz-typed-row">
+                <input id="quiz-typed-input" class="input quiz-typed-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="빈칸에 들어갈 단어(또는 구동사)를 입력하세요">
+                <button id="btn-quiz-submit" class="btn btn-primary" type="button">제출 (Enter)</button>
+                <button id="btn-quiz-giveup" class="btn btn-secondary" type="button">모르겠음</button>
+              </div>
+            </div>
             <div id="quiz-feedback" class="quiz-feedback hidden" aria-live="polite">
               <div class="quiz-feedback-head">
                 <span id="quiz-feedback-status" class="quiz-feedback-status"></span>
@@ -324,8 +351,8 @@
               <div id="quiz-feedback-detail" class="quiz-feedback-detail"></div>
             </div>
             <div class="quiz-card-footer">
-              <span class="card-hint">숫자 키 / 키패드 <kbd>1</kbd>~<kbd>4</kbd> 선택 · <kbd>Enter</kbd> 다음 문제 · <kbd>Esc</kbd> 학습 복귀</span>
-              <button id="btn-quiz-next" class="btn btn-primary hidden" type="button">다음 문제 (Enter) →</button>
+              <span id="quiz-footer-hint" class="card-hint">숫자 키 / 키패드 <kbd>1</kbd>~<kbd>4</kbd> 선택 · <kbd>Enter</kbd> / <kbd>Space</kbd> 다음 문제 · <kbd>Esc</kbd> 학습 복귀</span>
+              <button id="btn-quiz-next" class="btn btn-primary hidden" type="button">다음 문제 (Enter / Space) →</button>
             </div>
           </article>
 
@@ -355,7 +382,7 @@
               <button id="btn-quiz-retry-wrong" class="btn btn-primary btn-lg hidden" type="button">틀린 문제만 다시 풀기</button>
               <button id="btn-quiz-study-bookmarked" class="btn btn-secondary btn-lg hidden" type="button">★ 북마크만 학습하기</button>
               <button id="btn-quiz-mark-unknown" class="btn btn-secondary btn-lg hidden" type="button">오답 카드 '몰라요'로 체크</button>
-              <button id="btn-quiz-restart" class="btn btn-secondary btn-lg" type="button">다시 풀기 (Enter)</button>
+              <button id="btn-quiz-restart" class="btn btn-secondary btn-lg" type="button">다시 풀기 (Enter / Space)</button>
               <button id="btn-quiz-done-exit" class="btn btn-ghost btn-lg" type="button">카드 학습으로 돌아가기</button>
             </div>
           </div>
@@ -397,7 +424,7 @@
             <p id="match-result-meta" class="match-result-meta"></p>
             <div id="match-history-list" class="match-history-list hidden"></div>
             <div class="completion-actions">
-              <button id="btn-match-play-again" class="btn btn-primary btn-lg" type="button">기록 단축 재도전 (Enter)</button>
+              <button id="btn-match-play-again" class="btn btn-primary btn-lg" type="button">기록 단축 재도전 (Enter / Space)</button>
               <button id="btn-match-done-exit" class="btn btn-ghost btn-lg" type="button">카드 학습으로 돌아가기</button>
             </div>
           </div>
@@ -750,7 +777,7 @@
         </div>
         <div class="mobile-gesture-note">
           <strong>프리젠테이션 단축키:</strong> <kbd>Space</kbd>(일시정지/다음), <kbd>←</kbd>/<kbd>→</kbd>(이전/다음 단계), <kbd>B</kbd>(북마크), <kbd>V</kbd>(음성), <kbd>Esc</kbd>(종료)<br>
-          <strong>퀴즈/테스트 단축키:</strong> <kbd>1</kbd>~<kbd>4</kbd> / 숫자 키패드(선지 선택), <kbd>Enter</kbd>(다음 문제/재시작), <kbd>Esc</kbd>(학습 복귀)<br>
+          <strong>퀴즈/테스트 단축키:</strong> <kbd>1</kbd>~<kbd>4</kbd> / 숫자 키패드(선지 선택), <kbd>Enter</kbd>/<kbd>Space</kbd>(다음 문제/재시작), <kbd>Esc</kbd>(학습 복귀)<br>
           <strong>모바일 제스처:</strong> 카드를 탭하면 뒤집히고, 좌우로 스와이프하면 다음/이전 카드로 이동합니다.
         </div>
       </div>

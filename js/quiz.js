@@ -566,24 +566,41 @@
     return matchCapitalization(result, capitalized);
   }
 
+  const FIXED_BLANK_UNDERLINE = '______';
+
   /**
-   * 빈칸 내부 첫 글자 힌트 텍스트를 생성합니다.
-   * 예: "ran" -> "( r__ )", "studied" -> "( s______ )", "Ran" -> "( R__ )", "took off" -> "( t___ ___ )"
+   * 빈칸 표시 텍스트 생성
+   * - 객관식 빈칸 쓰기: 첫 글자 없음, 항상 동일한 밑줄 1개 "( ______ )"
+   * - 테스트 주관식 빈칸 쓰기: 첫 글자 1개 + 동일한 밑줄 1개 "( r______ )" (구동사여도 단일 밑줄 고정)
    */
-  function buildClozeHintText(original) {
+  function buildClozeBlankText(original, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    if (!opts.includeFirstLetter) {
+      return '( ' + FIXED_BLANK_UNDERLINE + ' )';
+    }
     const str = String(original || '').trim();
-    if (!str) return '( ___ )';
-    const words = str.split(/\s+/);
-    const parts = words.map(function (word, idx) {
-      if (idx === 0) {
-        const first = word.charAt(0);
-        const underCount = word.length <= 1 ? 1 : Math.max(2, Math.min(8, word.length - 1));
-        return first + '_'.repeat(underCount);
-      }
-      const restCount = Math.max(2, Math.min(6, word.length));
-      return '_'.repeat(restCount);
-    });
-    return '( ' + parts.join(' ') + ' )';
+    const first = str ? str.charAt(0) : '';
+    return first ? ('( ' + first + FIXED_BLANK_UNDERLINE + ' )') : ('( ' + FIXED_BLANK_UNDERLINE + ' )');
+  }
+
+  function buildClozeHintText(original) {
+    return buildClozeBlankText(original, { includeFirstLetter: true });
+  }
+
+  /**
+   * 주관식 정답 판별 (대소문자 무시, 다중 공백 정리, 곡선 아포스트로피 정규화)
+   */
+  function checkSubjectiveAnswer(userInput, correctAnswer) {
+    function norm(s) {
+      return String(s || '')
+        .trim()
+        .replace(/[‘’]/g, "'")
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
+    }
+    const u = norm(userInput);
+    const c = norm(correctAnswer);
+    return Boolean(u) && u === c;
   }
 
   function buildExplanation(card) {
@@ -675,9 +692,12 @@
     };
   }
 
-  function buildSingleClozeQuestion(deck, card) {
+  function buildSingleClozeQuestion(deck, card, options) {
     const info = getClozeMatchInfo(deck, card);
     if (!info) return null;
+
+    const opts = options && typeof options === 'object' ? options : {};
+    const isSubjective = Boolean(opts.subjective);
 
     const cardPOS = detectCardPOS(card);
     const analysis = analyzeInflectionForm(info.sourceText, info.firstCloze, info.sentence, info.matchIndex, cardPOS);
@@ -686,52 +706,61 @@
     const capitalized = analysis.capitalized;
 
     const correctSurface = info.firstCloze;
-    const used = new Set([correctSurface.toLowerCase()]);
-    const distractors = [];
+    let choices = [];
+    let correctIndex = -1;
 
-    // 1순위: 덱 내부 동일 품사 카드에서 오답 추출
-    const deckCandidates = shuffleArray(deck.cards.filter(function (c) { return c.id !== card.id; }));
-    for (let i = 0; i < deckCandidates.length && distractors.length < 3; i++) {
-      const cand = deckCandidates[i];
-      if (detectCardPOS(cand) !== targetPOS) continue;
-      const candLemma = extractPrimaryLemma(getCardSides(cand, deck.sideCount || 2)[0]);
-      if (!candLemma) continue;
-      const inflected = inflectWordToForm(candLemma, formType, capitalized);
-      const key = inflected.toLowerCase();
-      if (inflected && !used.has(key)) {
-        used.add(key);
-        distractors.push(inflected);
-      }
-    }
+    if (!isSubjective) {
+      const used = new Set([correctSurface.toLowerCase()]);
+      const distractors = [];
 
-    // 2순위: 내장 품사별 기본 어휘 풀에서 보충
-    if (distractors.length < 3) {
-      const fallbackKey = FALLBACK_POOLS[targetPOS] ? targetPOS : 'verb';
-      const fallbackList = shuffleArray(FALLBACK_POOLS[fallbackKey]);
-      for (let i = 0; i < fallbackList.length && distractors.length < 3; i++) {
-        const inflected = inflectWordToForm(fallbackList[i], formType, capitalized);
+      // 1순위: 덱 내부 동일 품사 카드에서 오답 추출
+      const deckCandidates = shuffleArray(deck.cards.filter(function (c) { return c.id !== card.id; }));
+      for (let i = 0; i < deckCandidates.length && distractors.length < 3; i++) {
+        const cand = deckCandidates[i];
+        if (detectCardPOS(cand) !== targetPOS) continue;
+        const candLemma = extractPrimaryLemma(getCardSides(cand, deck.sideCount || 2)[0]);
+        if (!candLemma) continue;
+        const inflected = inflectWordToForm(candLemma, formType, capitalized);
         const key = inflected.toLowerCase();
         if (inflected && !used.has(key)) {
           used.add(key);
           distractors.push(inflected);
         }
       }
+
+      // 2순위: 내장 품사별 기본 어휘 풀에서 보충
+      if (distractors.length < 3) {
+        const fallbackKey = FALLBACK_POOLS[targetPOS] ? targetPOS : 'verb';
+        const fallbackList = shuffleArray(FALLBACK_POOLS[fallbackKey]);
+        for (let i = 0; i < fallbackList.length && distractors.length < 3; i++) {
+          const inflected = inflectWordToForm(fallbackList[i], formType, capitalized);
+          const key = inflected.toLowerCase();
+          if (inflected && !used.has(key)) {
+            used.add(key);
+            distractors.push(inflected);
+          }
+        }
+      }
+
+      const rawChoices = [{ text: correctSurface, isCorrect: true }].concat(
+        distractors.map(function (t) { return { text: t, isCorrect: false }; })
+      );
+      choices = shuffleArray(rawChoices);
+      correctIndex = choices.findIndex(function (c) { return c.isCorrect; });
     }
 
-    const rawChoices = [{ text: correctSurface, isCorrect: true }].concat(
-      distractors.map(function (t) { return { text: t, isCorrect: false }; })
-    );
-    const choices = shuffleArray(rawChoices);
-    const correctIndex = choices.findIndex(function (c) { return c.isCorrect; });
+    const blankText = buildClozeBlankText(correctSurface, { includeFirstLetter: isSubjective });
 
     return {
       type: 'cloze',
+      inputMode: isSubjective ? 'subjective' : 'objective',
       cardId: card.id,
       sentence: info.sentence,
       segments: info.segments,
       answerText: correctSurface,
-      hintText: buildClozeHintText(correctSurface),
-      firstChar: correctSurface.charAt(0),
+      blankText: blankText,
+      hintText: blankText,
+      firstChar: isSubjective ? correctSurface.charAt(0) : '',
       pos: targetPOS,
       formType: formType,
       formLabel: FORM_LABELS[formType] || '',
@@ -781,7 +810,7 @@
     const limit = count > 0 ? Math.min(count, shuffled.length) : shuffled.length;
 
     return shuffled.slice(0, limit)
-      .map(function (card) { return buildSingleClozeQuestion(deck, card); })
+      .map(function (card) { return buildSingleClozeQuestion(deck, card, { subjective: false }); })
       .filter(Boolean);
   }
 
@@ -812,7 +841,7 @@
       const card = selected[i];
       const canCloze = Boolean(getClozeMatchInfo(deck, card));
       if (canCloze && clozeCount <= meaningCount) {
-        const q = buildSingleClozeQuestion(deck, card);
+        const q = buildSingleClozeQuestion(deck, card, { subjective: true });
         if (q) {
           questions.push(q);
           clozeCount++;
@@ -898,7 +927,9 @@
     detectCardPOS: detectCardPOS,
     analyzeInflectionForm: analyzeInflectionForm,
     inflectWordToForm: inflectWordToForm,
+    buildClozeBlankText: buildClozeBlankText,
     buildClozeHintText: buildClozeHintText,
+    checkSubjectiveAnswer: checkSubjectiveAnswer,
     generateMeaningQuestions: generateMeaningQuestions,
     generateClozeQuestions: generateClozeQuestions,
     generateTestQuestions: generateTestQuestions,

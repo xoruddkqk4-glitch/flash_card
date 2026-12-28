@@ -42,6 +42,8 @@
   let presJustSwiped = false;
   let draftPrintSettings = null;
   let printPreviewSpreadIndex = 0;
+  const PRESET_SET_SIZES = new Set([0, 10, 15, 20, 30, 50]);
+  let studySetCustomActive = false;
   let activeActivity = 'cards'; // 'cards' | 'meaning' | 'cloze' | 'test' | 'match'
   let quizSession = null;
   const matchGame = {
@@ -107,7 +109,8 @@
       'filter-empty-state', 'filter-empty-message', 'btn-reset-filter', 'btn-empty-deck-add',
       'completion-view', 'completion-title', 'comp-accuracy', 'comp-known', 'comp-unknown',
       'btn-retry-unknown', 'comp-retry-count', 'btn-restart-shuffle', 'btn-restart-all', 'btn-retry-bookmarked', 'btn-back-to-last',
-      'card-stage', 'flashcard', 'card-watermark', 'card-face-badge', 'card-reverse-badge', 'card-status-chip',
+      'card-stage', 'flashcard', 'card-watermark', 'card-word-counter', 'card-reverse-badge', 'card-status-chip',
+      'study-set-size', 'study-set-custom-wrap', 'study-set-custom-input', 'study-set-index',
       'btn-card-tts', 'btn-card-bookmark', 'btn-card-edit', 'btn-card-delete',
       'card-face-steps', 'card-body', 'card-text', 'card-hint',
       'btn-prev', 'btn-unknown', 'btn-flip', 'label-flip', 'btn-known', 'btn-next', 'label-next',
@@ -163,7 +166,8 @@
       'quiz-stage', 'quiz-mode-badge', 'quiz-progress-text', 'quiz-stat-correct', 'quiz-stat-wrong',
       'quiz-side-picker', 'quiz-from-side', 'quiz-to-side', 'btn-quiz-exit',
       'quiz-question-card', 'quiz-type-badge', 'quiz-hint-badge', 'quiz-prompt-body', 'quiz-prompt-text',
-      'quiz-options', 'quiz-feedback', 'quiz-feedback-status', 'quiz-bookmark-chip', 'quiz-feedback-detail',
+      'quiz-options', 'quiz-typed-wrap', 'quiz-typed-input', 'btn-quiz-submit', 'btn-quiz-giveup', 'quiz-footer-hint',
+      'quiz-feedback', 'quiz-feedback-status', 'quiz-bookmark-chip', 'quiz-feedback-detail',
       'btn-quiz-next',
       'quiz-result-view', 'quiz-result-title', 'quiz-res-accuracy', 'quiz-res-correct', 'quiz-res-wrong', 'quiz-res-time',
       'quiz-res-breakdown', 'quiz-wrong-list',
@@ -315,6 +319,12 @@
     el.classList.remove('anim-reveal', 'anim-flip');
     void el.offsetWidth;
     el.classList.add(kind === 'flip' ? 'anim-flip' : 'anim-reveal');
+    if (kind !== 'flip' && dom['card-word-counter']) {
+      const counter = dom['card-word-counter'];
+      counter.classList.remove('anim-word-change');
+      void counter.offsetWidth;
+      counter.classList.add('anim-word-change');
+    }
   }
 
   function openSidebar() {
@@ -965,6 +975,8 @@
     dom['stat-known'].textContent = String(counts.known);
     dom['stat-unknown'].textContent = String(counts.unknown);
 
+    renderStudySetControls(deck);
+
     const orderLen = session.order.length;
     if (dom['btn-presentation']) {
       dom['btn-presentation'].disabled = orderLen === 0;
@@ -1061,6 +1073,22 @@
     dom['progress-fill'].style.width = pct + '%';
     dom['progress-text'].textContent = (safeIndex + 1) + ' / ' + orderLen;
 
+    if (dom['card-word-counter']) {
+      dom['card-word-counter'].innerHTML = '';
+      const curSpan = document.createElement('span');
+      curSpan.className = 'counter-current';
+      curSpan.textContent = String(safeIndex + 1);
+      const sepSpan = document.createElement('span');
+      sepSpan.className = 'counter-sep';
+      sepSpan.textContent = ' / ';
+      const totSpan = document.createElement('span');
+      totSpan.className = 'counter-total';
+      totSpan.textContent = String(orderLen);
+      dom['card-word-counter'].appendChild(curSpan);
+      dom['card-word-counter'].appendChild(sepSpan);
+      dom['card-word-counter'].appendChild(totSpan);
+    }
+
     // 현재 보여줄 면 결정 (N면 + reverseMode + cloze 반영)
     const sideLabels = getDeckSideLabels(deck);
     const sides = getCardSides(deck, card);
@@ -1091,50 +1119,36 @@
 
     dom['flashcard'].setAttribute('data-status', status);
     dom['flashcard'].classList.toggle('is-back', isAnswerSide);
+    dom['card-watermark'].setAttribute('data-letter', isMulti ? String(actualSideIdx + 1) : (isAnswerSide ? 'A' : 'Q'));
 
-    if (isMulti) {
-      let badgeSuffix = '';
-      if (hasCloze) {
-        badgeSuffix = clozeRevealed ? ' · 정답 공개' : ' · 빈칸';
-      }
-      dom['card-face-badge'].textContent = (actualSideIdx + 1) + '/' + sideCount + ' · ' + sideLabels[actualSideIdx] + badgeSuffix;
-      dom['card-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
-      dom['card-watermark'].setAttribute('data-letter', String(actualSideIdx + 1));
+    const stepsEl = dom['card-face-steps'];
+    stepsEl.innerHTML = '';
+    stepsEl.classList.remove('hidden');
+    activeSides.forEach(function (sIdx, pos) {
+      const btn = document.createElement('button');
+      const stepHasCloze = Boolean(deck.clozeConfig && deck.clozeConfig.enabled && sIdx === deck.clozeConfig.targetSide);
+      btn.type = 'button';
+      btn.className = 'face-step-btn'
+        + (pos === faceIndex ? ' active' : '')
+        + (stepHasCloze ? ' has-cloze' : '');
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(pos === faceIndex));
 
-      const stepsEl = dom['card-face-steps'];
-      stepsEl.innerHTML = '';
-      stepsEl.classList.remove('hidden');
-      activeSides.forEach(function (sIdx, pos) {
-        const btn = document.createElement('button');
-        const stepHasCloze = Boolean(deck.clozeConfig && deck.clozeConfig.enabled && sIdx === deck.clozeConfig.targetSide);
-        btn.type = 'button';
-        btn.className = 'face-step-btn'
-          + (pos === faceIndex ? ' active' : '')
-          + (stepHasCloze ? ' has-cloze' : '');
-        btn.setAttribute('role', 'tab');
-        btn.setAttribute('aria-selected', String(pos === faceIndex));
+      const numSpan = document.createElement('span');
+      numSpan.className = 'face-step-num';
+      numSpan.textContent = String(sIdx + 1);
+      const lblSpan = document.createElement('span');
+      const clozeMark = stepHasCloze ? (pos === faceIndex && clozeRevealed ? ' ✓' : ' ( )') : '';
+      lblSpan.textContent = sideLabels[sIdx] + clozeMark;
+      btn.appendChild(numSpan);
+      btn.appendChild(lblSpan);
 
-        const numSpan = document.createElement('span');
-        numSpan.className = 'face-step-num';
-        numSpan.textContent = String(sIdx + 1);
-        const lblSpan = document.createElement('span');
-        lblSpan.textContent = sideLabels[sIdx] + (stepHasCloze ? ' ( )' : '');
-        btn.appendChild(numSpan);
-        btn.appendChild(lblSpan);
-
-        btn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          jumpToFace(pos);
-        });
-        stepsEl.appendChild(btn);
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        jumpToFace(pos);
       });
-    } else {
-      dom['card-face-steps'].classList.add('hidden');
-      dom['card-face-steps'].innerHTML = '';
-      dom['card-face-badge'].textContent = (isAnswerSide ? 'A · ' : 'Q · ') + sideLabels[actualSideIdx];
-      dom['card-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
-      dom['card-watermark'].setAttribute('data-letter', isAnswerSide ? 'A' : 'Q');
-    }
+      stepsEl.appendChild(btn);
+    });
 
     dom['card-reverse-badge'].classList.toggle('hidden', !session.reverseMode);
 
@@ -1640,6 +1654,7 @@
     matchGame.active = false;
     quizSession = null;
     activeActivity = 'cards';
+    studySetCustomActive = false;
     state.activeDeckId = deckId;
     selectedCardIds.clear();
     manageMode = 'browse';
@@ -1906,10 +1921,58 @@
     quizSession = null;
     activeActivity = 'cards';
     deck.session.filterMode = mode;
+    deck.session.setIndex = 0;
     Storage.rebuildSessionOrder(deck, { shuffle: Boolean(shouldShuffle) });
     deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
+  }
+
+  function applyStudySetSize(deck, nextSize) {
+    if (!deck) return;
+    deck.session.setSize = Storage.sanitizeSetSize(nextSize);
+    deck.session.setIndex = 0;
+    Storage.rebuildSessionOrder(deck, { shuffle: Boolean(deck.session.isShuffled) });
+    deck.updatedAt = Date.now();
+    persistState();
+    if (activeActivity === 'match') {
+      startMatchMode();
+    } else if (activeActivity === 'meaning' || activeActivity === 'cloze' || activeActivity === 'test') {
+      startQuizMode(activeActivity);
+    } else {
+      renderStudyView(deck);
+    }
+  }
+
+  function renderStudySetControls(deck) {
+    if (!dom['study-set-size'] || !dom['study-set-index']) return;
+    const info = Storage.getSetInfo(deck);
+    const isCustom = studySetCustomActive || (info.setSize > 0 && !PRESET_SET_SIZES.has(info.setSize));
+    dom['study-set-size'].value = isCustom ? 'custom' : String(info.setSize);
+
+    if (dom['study-set-custom-wrap']) {
+      dom['study-set-custom-wrap'].classList.toggle('hidden', !isCustom);
+    }
+    if (isCustom && dom['study-set-custom-input'] && document.activeElement !== dom['study-set-custom-input']) {
+      dom['study-set-custom-input'].value = info.setSize > 0 ? String(info.setSize) : '';
+    }
+
+    if (info.setSize > 0 && info.totalFiltered > 0) {
+      dom['study-set-index'].innerHTML = '';
+      for (let i = 0; i < info.totalSets; i++) {
+        const sStart = i * info.setSize + 1;
+        const sEnd = Math.min(info.totalFiltered, (i + 1) * info.setSize);
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = '세트 ' + (i + 1) + ' (' + sStart + '–' + sEnd + ')';
+        dom['study-set-index'].appendChild(opt);
+      }
+      dom['study-set-index'].value = String(info.setIndex);
+      dom['study-set-index'].classList.remove('hidden');
+    } else {
+      dom['study-set-index'].classList.add('hidden');
+      dom['study-set-index'].innerHTML = '';
+    }
   }
 
   /* =========================================================
@@ -1917,10 +1980,10 @@
      ========================================================= */
   function getStudyFilterPoolCards(deck) {
     if (!deck || !Array.isArray(deck.cards)) return [];
-    const mode = deck.session ? deck.session.filterMode : 'all';
-    if (mode === 'unknown') return deck.cards.filter(function (c) { return c.status === 'unknown'; });
-    if (mode === 'bookmarked') return deck.cards.filter(function (c) { return c.bookmarked; });
-    return deck.cards.slice();
+    const activeIds = Storage.getFilteredCardIds(deck);
+    return activeIds
+      .map(function (id) { return Storage.getCardById(deck, id); })
+      .filter(Boolean);
   }
 
   function populateSideDropdown(selectEl, deck, selectedIdx) {
@@ -1977,11 +2040,11 @@
           span.textContent = seg.original;
         } else {
           span.className = 'cloze-hint-blank';
-          if (!firstReplaced && question.hintText) {
-            span.textContent = question.hintText;
+          if (!firstReplaced && (question.blankText || question.hintText)) {
+            span.textContent = question.blankText || question.hintText;
             firstReplaced = true;
           } else {
-            span.textContent = '(   )';
+            span.textContent = '( ______ )';
           }
         }
         containerEl.appendChild(span);
@@ -2051,6 +2114,8 @@
       index: 0,
       answered: false,
       selectedChoice: -1,
+      typedAnswer: '',
+      lastCorrect: false,
       correctCount: 0,
       wrongItems: [],
       autoBookmarkedCount: 0,
@@ -2092,11 +2157,13 @@
     dom['quiz-stat-correct'].textContent = String(quizSession.correctCount);
     dom['quiz-stat-wrong'].textContent = String(quizSession.wrongItems.length);
 
+    const isSubjective = q.type === 'cloze' && q.inputMode === 'subjective';
+
     if (q.type === 'cloze') {
-      dom['quiz-type-badge'].textContent = '빈칸 쓰기';
+      dom['quiz-type-badge'].textContent = isSubjective ? '빈칸 쓰기 (주관식)' : '빈칸 쓰기';
       const hintParts = [];
       if (q.formLabel) hintParts.push(q.formLabel);
-      if (q.firstChar) hintParts.push('첫 글자: ' + q.firstChar);
+      if (isSubjective && q.firstChar) hintParts.push('첫 글자: ' + q.firstChar);
       dom['quiz-hint-badge'].textContent = hintParts.join(' · ');
       dom['quiz-hint-badge'].classList.toggle('hidden', hintParts.length === 0);
       renderClozeHintPrompt(dom['quiz-prompt-text'], q, quizSession.answered);
@@ -2108,56 +2175,80 @@
     }
 
     const optionsEl = dom['quiz-options'];
-    optionsEl.innerHTML = '';
-    q.choices.forEach(function (choice, idx) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'quiz-option-btn';
-      btn.disabled = quizSession.answered;
-
-      if (quizSession.answered) {
-        if (idx === q.correctIndex) {
-          btn.classList.add('is-correct');
-        } else if (idx === quizSession.selectedChoice) {
-          btn.classList.add('is-wrong');
+    if (isSubjective) {
+      optionsEl.classList.add('hidden');
+      optionsEl.innerHTML = '';
+      if (dom['quiz-typed-wrap']) dom['quiz-typed-wrap'].classList.remove('hidden');
+      if (dom['quiz-typed-input']) {
+        const inp = dom['quiz-typed-input'];
+        inp.value = quizSession.answered ? (quizSession.typedAnswer || '') : '';
+        inp.disabled = quizSession.answered;
+        inp.classList.remove('is-correct', 'is-wrong');
+        if (quizSession.answered) {
+          inp.classList.add(quizSession.lastCorrect ? 'is-correct' : 'is-wrong');
         } else {
-          btn.classList.add('is-dimmed');
+          setTimeout(function () {
+            if (dom['quiz-typed-input'] && !dom['quiz-typed-input'].disabled) {
+              dom['quiz-typed-input'].focus();
+            }
+          }, 20);
         }
       }
+      if (dom['btn-quiz-submit']) dom['btn-quiz-submit'].disabled = quizSession.answered;
+      if (dom['btn-quiz-giveup']) dom['btn-quiz-giveup'].disabled = quizSession.answered;
+      if (dom['quiz-footer-hint']) {
+        dom['quiz-footer-hint'].textContent = '정답 입력 후 Enter 제출 · 채점 후 Enter / Space 다음 문제 · Esc 학습 복귀';
+      }
+    } else {
+      if (dom['quiz-typed-wrap']) dom['quiz-typed-wrap'].classList.add('hidden');
+      optionsEl.classList.remove('hidden');
+      optionsEl.innerHTML = '';
+      q.choices.forEach(function (choice, idx) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quiz-option-btn';
+        btn.disabled = quizSession.answered;
 
-      const keySpan = document.createElement('span');
-      keySpan.className = 'quiz-option-key';
-      keySpan.textContent = String(idx + 1);
+        if (quizSession.answered) {
+          if (idx === q.correctIndex) {
+            btn.classList.add('is-correct');
+          } else if (idx === quizSession.selectedChoice) {
+            btn.classList.add('is-wrong');
+          } else {
+            btn.classList.add('is-dimmed');
+          }
+        }
 
-      const textSpan = document.createElement('span');
-      textSpan.className = 'quiz-option-text';
-      textSpan.textContent = choice.text;
+        const keySpan = document.createElement('span');
+        keySpan.className = 'quiz-option-key';
+        keySpan.textContent = String(idx + 1);
 
-      btn.appendChild(keySpan);
-      btn.appendChild(textSpan);
-      btn.addEventListener('click', function () {
-        selectQuizOption(idx);
+        const textSpan = document.createElement('span');
+        textSpan.className = 'quiz-option-text';
+        textSpan.textContent = choice.text;
+
+        btn.appendChild(keySpan);
+        btn.appendChild(textSpan);
+        btn.addEventListener('click', function () {
+          selectQuizOption(idx);
+        });
+        optionsEl.appendChild(btn);
       });
-      optionsEl.appendChild(btn);
-    });
+      if (dom['quiz-footer-hint']) {
+        dom['quiz-footer-hint'].textContent = '숫자 키 / 키패드 1~4 선택 · Enter / Space 다음 문제 · Esc 학습 복귀';
+      }
+    }
 
     const isLast = quizSession.index >= total - 1;
-    dom['btn-quiz-next'].textContent = isLast ? '결과 보기 (Enter) →' : '다음 문제 (Enter) →';
+    dom['btn-quiz-next'].textContent = isLast ? '결과 보기 (Enter / Space) →' : '다음 문제 (Enter / Space) →';
     dom['btn-quiz-next'].classList.toggle('hidden', !quizSession.answered);
     if (!quizSession.answered) {
       dom['quiz-feedback'].classList.add('hidden');
     }
   }
 
-  function selectQuizOption(optionIdx) {
-    if (!quizSession || quizSession.finished || quizSession.answered) return;
-    const deck = Storage.getActiveDeck(state);
-    const q = quizSession.questions[quizSession.index];
-    if (!deck || !q || optionIdx < 0 || optionIdx >= q.choices.length) return;
-
-    quizSession.answered = true;
-    quizSession.selectedChoice = optionIdx;
-    const isCorrect = optionIdx === q.correctIndex;
+  function finalizeQuizQuestionGrading(deck, q, isCorrect, pickedText, correctText) {
+    quizSession.lastCorrect = isCorrect;
 
     if (quizSession.typeStats[q.type]) {
       quizSession.typeStats[q.type].total++;
@@ -2170,8 +2261,8 @@
     } else {
       quizSession.wrongItems.push({
         question: q,
-        pickedText: q.choices[optionIdx].text,
-        correctText: q.choices[q.correctIndex].text
+        pickedText: pickedText,
+        correctText: correctText
       });
 
       // 테스트 모드에서 틀린 단어는 자동으로 북마크에 저장
@@ -2195,7 +2286,7 @@
     feedbackEl.className = 'quiz-feedback ' + (isCorrect ? 'is-correct' : 'is-wrong');
     dom['quiz-feedback-status'].textContent = isCorrect
       ? '✓ 정답입니다!'
-      : '✕ 오답입니다. (정답: ' + q.choices[q.correctIndex].text + ')';
+      : '✕ 오답입니다. (정답: ' + correctText + ')';
 
     if (bookmarkNotice) {
       dom['quiz-bookmark-chip'].textContent = bookmarkNotice;
@@ -2214,6 +2305,38 @@
     dom['quiz-feedback-detail'].textContent = detailLines.join('\n');
   }
 
+  function selectQuizOption(optionIdx) {
+    if (!quizSession || quizSession.finished || quizSession.answered) return;
+    const deck = Storage.getActiveDeck(state);
+    const q = quizSession.questions[quizSession.index];
+    if (!deck || !q || q.inputMode === 'subjective' || optionIdx < 0 || optionIdx >= q.choices.length) return;
+
+    quizSession.answered = true;
+    quizSession.selectedChoice = optionIdx;
+    const isCorrect = optionIdx === q.correctIndex;
+    finalizeQuizQuestionGrading(deck, q, isCorrect, q.choices[optionIdx].text, q.choices[q.correctIndex].text);
+  }
+
+  function submitQuizTypedAnswer(isGiveUp) {
+    if (!quizSession || quizSession.finished || quizSession.answered) return;
+    const deck = Storage.getActiveDeck(state);
+    const q = quizSession.questions[quizSession.index];
+    if (!deck || !q || q.type !== 'cloze' || q.inputMode !== 'subjective') return;
+
+    const raw = dom['quiz-typed-input'] ? dom['quiz-typed-input'].value.trim() : '';
+    if (!isGiveUp && !raw) {
+      showToast('정답을 입력해 주세요.');
+      if (dom['quiz-typed-input']) dom['quiz-typed-input'].focus();
+      return;
+    }
+
+    const isCorrect = !isGiveUp && Boolean(Quiz && Quiz.checkSubjectiveAnswer(raw, q.answerText));
+    quizSession.answered = true;
+    quizSession.typedAnswer = isGiveUp ? '(모르겠음)' : raw;
+    if (dom['quiz-typed-input']) dom['quiz-typed-input'].blur();
+    finalizeQuizQuestionGrading(deck, q, isCorrect, quizSession.typedAnswer, q.answerText);
+  }
+
   function advanceQuiz() {
     if (!quizSession || quizSession.finished || !quizSession.answered) return;
     if (quizSession.index >= quizSession.questions.length - 1) {
@@ -2223,6 +2346,8 @@
     quizSession.index++;
     quizSession.answered = false;
     quizSession.selectedChoice = -1;
+    quizSession.typedAnswer = '';
+    quizSession.lastCorrect = false;
     renderQuizQuestion();
   }
 
@@ -4225,6 +4350,78 @@
       renderAll();
     });
 
+    // 단어 세트 나누기 드롭다운 & 직접 입력(n개씩)
+    if (dom['study-set-size']) {
+      dom['study-set-size'].addEventListener('change', function () {
+        const deck = Storage.getActiveDeck(state);
+        if (!deck) return;
+        const val = dom['study-set-size'].value;
+        if (val === 'custom') {
+          studySetCustomActive = true;
+          if (dom['study-set-custom-wrap']) {
+            dom['study-set-custom-wrap'].classList.remove('hidden');
+          }
+          if (dom['study-set-custom-input']) {
+            dom['study-set-custom-input'].value = deck.session.setSize > 0 ? String(deck.session.setSize) : '';
+            dom['study-set-custom-input'].focus();
+            dom['study-set-custom-input'].select();
+          }
+          return;
+        }
+        studySetCustomActive = false;
+        applyStudySetSize(deck, Number(val) || 0);
+      });
+    }
+    if (dom['study-set-custom-input']) {
+      dom['study-set-custom-input'].addEventListener('input', function () {
+        const deck = Storage.getActiveDeck(state);
+        if (!deck) return;
+        const raw = dom['study-set-custom-input'].value.trim();
+        if (!raw) return;
+        const n = Math.floor(Number(raw));
+        if (Number.isFinite(n) && n >= 1) {
+          applyStudySetSize(deck, n);
+        }
+      });
+      dom['study-set-custom-input'].addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          dom['study-set-custom-input'].blur();
+        }
+      });
+      dom['study-set-custom-input'].addEventListener('blur', function () {
+        const deck = Storage.getActiveDeck(state);
+        if (!deck) return;
+        const raw = dom['study-set-custom-input'].value.trim();
+        const n = Math.floor(Number(raw));
+        if (!raw || !Number.isFinite(n) || n < 1) {
+          if (deck.session.setSize > 0) {
+            dom['study-set-custom-input'].value = String(deck.session.setSize);
+          } else {
+            studySetCustomActive = false;
+            renderStudySetControls(deck);
+          }
+        }
+      });
+    }
+    if (dom['study-set-index']) {
+      dom['study-set-index'].addEventListener('change', function () {
+        const deck = Storage.getActiveDeck(state);
+        if (!deck) return;
+        deck.session.setIndex = Number(dom['study-set-index'].value) || 0;
+        Storage.rebuildSessionOrder(deck, { shuffle: Boolean(deck.session.isShuffled) });
+        deck.updatedAt = Date.now();
+        persistState();
+        if (activeActivity === 'match') {
+          startMatchMode();
+        } else if (activeActivity === 'meaning' || activeActivity === 'cloze' || activeActivity === 'test') {
+          startQuizMode(activeActivity);
+        } else {
+          renderStudyView(deck);
+        }
+      });
+    }
+
     // 4종 학습 모드 런처 & 문항 수 드롭다운
     ['meaning', 'cloze', 'test'].forEach(function (mKey) {
       const sel = dom['quiz-count-' + mKey];
@@ -4253,6 +4450,24 @@
     dom['btn-quiz-exit'].addEventListener('click', exitActivity);
     dom['btn-quiz-done-exit'].addEventListener('click', exitActivity);
     dom['btn-quiz-next'].addEventListener('click', advanceQuiz);
+    if (dom['btn-quiz-submit']) {
+      dom['btn-quiz-submit'].addEventListener('click', function () {
+        submitQuizTypedAnswer(false);
+      });
+    }
+    if (dom['btn-quiz-giveup']) {
+      dom['btn-quiz-giveup'].addEventListener('click', function () {
+        submitQuizTypedAnswer(true);
+      });
+    }
+    if (dom['quiz-typed-input']) {
+      dom['quiz-typed-input'].addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          submitQuizTypedAnswer(false);
+        }
+      });
+    }
     dom['btn-quiz-restart'].addEventListener('click', function () {
       if (quizSession) startQuizMode(quizSession.mode);
     });
@@ -4997,12 +5212,13 @@
         }
         const digitMatch = (e.code || '').match(/^(?:Digit|Numpad)([1-4])$/);
         const numKey = digitMatch ? Number(digitMatch[1]) : (/^[1-4]$/.test(e.key) ? Number(e.key) : 0);
-        if (numKey >= 1 && numKey <= 4 && quizSession && !quizSession.finished && !quizSession.answered) {
+        const curQ = quizSession ? quizSession.questions[quizSession.index] : null;
+        if (numKey >= 1 && numKey <= 4 && quizSession && !quizSession.finished && !quizSession.answered && curQ && curQ.inputMode !== 'subjective') {
           e.preventDefault();
           selectQuizOption(numKey - 1);
           return;
         }
-        if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+        if (e.key === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') {
           e.preventDefault();
           if (quizSession && quizSession.finished) {
             startQuizMode(quizSession.mode);
@@ -5021,7 +5237,7 @@
         } else if (e.key === 'r' || e.key === 'R') {
           e.preventDefault();
           startMatchMode();
-        } else if ((e.key === 'Enter' || e.code === 'NumpadEnter') && matchGame.finished) {
+        } else if ((e.key === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && matchGame.finished) {
           e.preventDefault();
           startMatchMode();
         }

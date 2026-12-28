@@ -7,6 +7,13 @@
   const STORAGE_KEY = 'flashcard_webapp_v1';
   const VALID_STATUSES = { unseen: true, known: true, unknown: true };
   const VALID_FILTERS = { all: true, unknown: true, bookmarked: true };
+  const MAX_SET_SIZE = 1000;
+
+  function sanitizeSetSize(val) {
+    const n = Math.floor(Number(val));
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(MAX_SET_SIZE, n);
+  }
   const VALID_FONT_SCALES = { normal: true, large: true, xlarge: true };
   const VALID_THEMES = { light: true, dark: true };
   const MIN_SIDES = 2;
@@ -378,6 +385,8 @@
       isFlipped: false,
       reverseMode: false,
       filterMode: 'all',
+      setSize: 0,
+      setIndex: 0,
       isShuffled: false,
       isCompleted: false
     };
@@ -435,6 +444,10 @@
 
     const rawSession = rawDeck.session && typeof rawDeck.session === 'object' ? rawDeck.session : {};
     const filterMode = VALID_FILTERS[rawSession.filterMode] ? rawSession.filterMode : 'all';
+    const setSize = sanitizeSetSize(rawSession.setSize);
+    const setIndex = Number.isFinite(Number(rawSession.setIndex)) && Number(rawSession.setIndex) >= 0
+      ? Math.floor(Number(rawSession.setIndex))
+      : 0;
 
     let order = Array.isArray(rawSession.order)
       ? rawSession.order.filter(function (id) { return cardIdSet.has(id); })
@@ -489,6 +502,8 @@
         isFlipped: faceIndex > 0,
         reverseMode: Boolean(rawSession.reverseMode),
         filterMode: filterMode,
+        setSize: setSize,
+        setIndex: setIndex,
         isShuffled: Boolean(rawSession.isShuffled),
         isCompleted: order.length > 0 ? Boolean(rawSession.isCompleted) : false
       }
@@ -575,16 +590,54 @@
     return null;
   }
 
-  function getFilteredCardIds(deck, filterMode) {
-    if (!deck || !Array.isArray(deck.cards)) return [];
-    const mode = VALID_FILTERS[filterMode] ? filterMode : deck.session.filterMode;
-    return deck.cards
+  function getSetInfo(deck, filterMode) {
+    if (!deck || !Array.isArray(deck.cards)) {
+      return { totalFiltered: 0, setSize: 0, totalSets: 1, setIndex: 0, start: 0, end: 0, allIds: [], activeIds: [] };
+    }
+    const mode = VALID_FILTERS[filterMode] ? filterMode : (deck.session ? deck.session.filterMode : 'all');
+    const allIds = deck.cards
       .filter(function (card) {
         if (mode === 'unknown') return card.status === 'unknown';
         if (mode === 'bookmarked') return card.bookmarked === true;
         return true;
       })
       .map(function (card) { return card.id; });
+
+    const setSize = deck.session ? sanitizeSetSize(deck.session.setSize) : 0;
+
+    if (setSize > 0 && allIds.length > 0) {
+      const totalSets = Math.max(1, Math.ceil(allIds.length / setSize));
+      const rawIdx = deck.session && Number.isFinite(Number(deck.session.setIndex)) ? Math.floor(Number(deck.session.setIndex)) : 0;
+      const setIndex = Math.max(0, Math.min(totalSets - 1, rawIdx));
+      if (deck.session) deck.session.setIndex = setIndex;
+      const start = setIndex * setSize;
+      const end = Math.min(allIds.length, start + setSize);
+      return {
+        totalFiltered: allIds.length,
+        setSize: setSize,
+        totalSets: totalSets,
+        setIndex: setIndex,
+        start: start,
+        end: end,
+        allIds: allIds,
+        activeIds: allIds.slice(start, end)
+      };
+    }
+
+    return {
+      totalFiltered: allIds.length,
+      setSize: setSize,
+      totalSets: 1,
+      setIndex: 0,
+      start: 0,
+      end: allIds.length,
+      allIds: allIds,
+      activeIds: allIds
+    };
+  }
+
+  function getFilteredCardIds(deck, filterMode) {
+    return getSetInfo(deck, filterMode).activeIds;
   }
 
   /**
@@ -921,9 +974,13 @@
     } else {
       deck.cards = deck.cards.concat(newCards);
       if (deck.session.filterMode === 'all') {
-        newCards.forEach(function (c) {
-          deck.session.order.push(c.id);
-        });
+        if (deck.session.setSize > 0) {
+          rebuildSessionOrder(deck, { preserveOrder: true });
+        } else {
+          newCards.forEach(function (c) {
+            deck.session.order.push(c.id);
+          });
+        }
         deck.session.isCompleted = false;
       }
     }
@@ -948,7 +1005,11 @@
     };
     deck.cards.push(card);
     if (deck.session.filterMode === 'all') {
-      deck.session.order.push(card.id);
+      if (deck.session.setSize > 0) {
+        rebuildSessionOrder(deck, { preserveOrder: true });
+      } else {
+        deck.session.order.push(card.id);
+      }
       deck.session.isCompleted = false;
     }
     deck.updatedAt = Date.now();
@@ -1251,6 +1312,8 @@
     saveState: saveState,
     getActiveDeck: getActiveDeck,
     getCardById: getCardById,
+    sanitizeSetSize: sanitizeSetSize,
+    getSetInfo: getSetInfo,
     getFilteredCardIds: getFilteredCardIds,
     rebuildSessionOrder: rebuildSessionOrder,
     createDeck: createDeck,
