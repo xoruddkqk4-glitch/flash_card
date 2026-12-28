@@ -7,13 +7,13 @@
   'use strict';
 
   /**
-   * 엑셀/구글 시트 또는 TSV 형식의 텍스트를 파싱해 [{ front, back }] 카드 배열을 반환합니다.
+   * RFC-4180 호환 TSV 텍스트를 2차원 셀 배열로 파싱합니다.
    * @param {string} rawText
-   * @returns {{ cards: Array<{front: string, back: string}>, skippedRows: number, extraColumnRows: number }}
+   * @returns {string[][]}
    */
-  function parseExcelTSV(rawText) {
+  function parseRawTSVRows(rawText) {
     if (typeof rawText !== 'string' || !rawText.trim()) {
-      return { cards: [], skippedRows: 0, extraColumnRows: 0 };
+      return [];
     }
 
     // UTF-8 BOM 제거 및 개행 통일
@@ -70,9 +70,55 @@
       rows.push(currentRow);
     }
 
+    return rows;
+  }
+
+  function countEffectiveColumns(rows) {
+    let maxCols = 0;
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      let lastNonEmpty = -1;
+      for (let c = 0; c < row.length; c++) {
+        if (row[c].trim() !== '') {
+          lastNonEmpty = c;
+        }
+      }
+      if (lastNonEmpty + 1 > maxCols) {
+        maxCols = lastNonEmpty + 1;
+      }
+    }
+    return maxCols;
+  }
+
+  /**
+   * 비공백 행 중 가장 많은 열 수를 감지해 반환합니다.
+   * @param {string} rawText
+   * @returns {number}
+   */
+  function detectMaxColumns(rawText) {
+    return countEffectiveColumns(parseRawTSVRows(rawText));
+  }
+
+  /**
+   * 엑셀/구글 시트 또는 TSV 형식의 텍스트를 파싱해 [{ sides, front, back }] 카드 배열을 반환합니다.
+   * @param {string} rawText
+   * @param {{ sideCount?: number }} [options]
+   * @returns {{ cards: Array<{sides: string[], front: string, back: string}>, skippedRows: number, extraColumnRows: number, partialSideRows: number, detectedMaxColumns: number }}
+   */
+  function parseExcelTSV(rawText, options) {
+    const rows = parseRawTSVRows(rawText);
+    if (rows.length === 0) {
+      return { cards: [], skippedRows: 0, extraColumnRows: 0, partialSideRows: 0, detectedMaxColumns: 0 };
+    }
+
+    const opts = options && typeof options === 'object' ? options : {};
+    const sideCount = Math.max(2, Math.min(10, Math.floor(Number(opts.sideCount) || 2)));
+    const detectedMaxColumns = countEffectiveColumns(rows);
+
     const cards = [];
     let skippedRows = 0;
     let extraColumnRows = 0;
+    let partialSideRows = 0;
 
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
@@ -83,33 +129,52 @@
         continue;
       }
 
-      if (row.length < 2) {
-        skippedRows++;
-        continue;
+      const sides = new Array(sideCount);
+      for (let i = 0; i < sideCount; i++) {
+        sides[i] = i < row.length ? row[i].trim() : '';
       }
 
-      const front = row[0].trim();
-      const back = row[1].trim();
-
-      if (!front || !back) {
-        skippedRows++;
-        continue;
-      }
-
-      const hasExtraNonEmpty = row.slice(2).some(function (cell) {
+      const hasExtraNonEmpty = row.slice(sideCount).some(function (cell) {
         return cell.trim() !== '';
       });
       if (hasExtraNonEmpty) {
         extraColumnRows++;
       }
 
-      cards.push({ front: front, back: back });
+      if (sideCount === 2) {
+        if (row.length < 2 || !sides[0] || !sides[1]) {
+          skippedRows++;
+          continue;
+        }
+      } else {
+        const hasAnyOther = sides.slice(1).some(function (val) {
+          return val !== '';
+        });
+        if (!sides[0] || !hasAnyOther) {
+          skippedRows++;
+          continue;
+        }
+        const hasEmptySide = sides.some(function (val) {
+          return val === '';
+        });
+        if (hasEmptySide) {
+          partialSideRows++;
+        }
+      }
+
+      cards.push({
+        sides: sides,
+        front: sides[0],
+        back: sides[1] || ''
+      });
     }
 
     return {
       cards: cards,
       skippedRows: skippedRows,
-      extraColumnRows: extraColumnRows
+      extraColumnRows: extraColumnRows,
+      partialSideRows: partialSideRows,
+      detectedMaxColumns: detectedMaxColumns
     };
   }
 
@@ -128,21 +193,41 @@
 
   /**
    * 카드 배열을 줄바꿈이 보존되는 무손실 TSV(.txt) 문자열로 직렬화합니다.
-   * @param {Array<{front: string, back: string}>} cards
+   * @param {Array<{front?: string, back?: string, sides?: string[]}>} cards
+   * @param {number} [sideCount]
    * @returns {string}
    */
-  function serializeToTSV(cards) {
+  function serializeToTSV(cards, sideCount) {
     if (!Array.isArray(cards) || cards.length === 0) {
       return '';
     }
+    let cols = Math.floor(Number(sideCount));
+    if (!Number.isFinite(cols) || cols < 2) {
+      cols = 2;
+      for (let i = 0; i < cards.length; i++) {
+        if (cards[i] && Array.isArray(cards[i].sides) && cards[i].sides.length > cols) {
+          cols = cards[i].sides.length;
+        }
+      }
+    }
+    cols = Math.max(2, Math.min(10, cols));
+
     return cards
       .map(function (card) {
-        return escapeTSVField(card.front) + '\t' + escapeTSVField(card.back);
+        const sides = card && Array.isArray(card.sides)
+          ? card.sides
+          : [card ? (card.front || '') : '', card ? (card.back || '') : ''];
+        const cells = new Array(cols);
+        for (let i = 0; i < cols; i++) {
+          cells[i] = escapeTSVField(i < sides.length ? sides[i] : '');
+        }
+        return cells.join('\t');
       })
       .join('\n');
   }
 
   const api = {
+    detectMaxColumns: detectMaxColumns,
     parseExcelTSV: parseExcelTSV,
     escapeTSVField: escapeTSVField,
     serializeToTSV: serializeToTSV

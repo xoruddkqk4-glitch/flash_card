@@ -38,6 +38,12 @@
   --color-bookmark: #92400e;
   --color-bookmark-bg: #fef3c7;
 
+  --cloze-blank-bg: #eef2ff;
+  --cloze-blank-border: #2f4bc4;
+  --cloze-blank-text: #2f4bc4;
+  --cloze-reveal-bg: #dbeafe;
+  --cloze-reveal-text: #1e3a8a;
+
   --shadow-card: 0 10px 30px -12px rgba(28, 27, 24, 0.12), 0 2px 8px -2px rgba(28, 27, 24, 0.06);
   --shadow-modal: 0 24px 48px -12px rgba(28, 27, 24, 0.24);
   --radius-sm: 8px;
@@ -85,6 +91,12 @@
   --color-unknown-bg: #3b191c;
   --color-bookmark: #fde68a;
   --color-bookmark-bg: #382b12;
+
+  --cloze-blank-bg: #1f2947;
+  --cloze-blank-border: #6885ff;
+  --cloze-blank-text: #93c5fd;
+  --cloze-reveal-bg: #1e3a5f;
+  --cloze-reveal-text: #bfdbfe;
 
   --shadow-card: 0 12px 32px -12px rgba(0, 0, 0, 0.55), 0 2px 10px -2px rgba(0, 0, 0, 0.35);
   --shadow-modal: 0 24px 54px -12px rgba(0, 0, 0, 0.7);
@@ -3210,6 +3222,441 @@ kbd {
   #print-root .print-page:last-child {
     page-break-after: auto;
     break-after: auto;
+  }
+}
+
+/* =========================================================
+   N면 카드 · 영단어 4면 프리셋 · 빈칸(Cloze) 스타일
+   ========================================================= */
+.cloze-blank {
+  display: inline-block;
+  padding: 0 0.42em;
+  margin: 0 0.08em;
+  border-radius: 0.28em;
+  background: var(--cloze-blank-bg);
+  color: var(--cloze-blank-text);
+  border-bottom: 2.5px dashed var(--cloze-blank-border);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.25;
+  vertical-align: baseline;
+}
+
+.cloze-revealed {
+  display: inline-block;
+  padding: 0 0.22em;
+  margin: 0 0.04em;
+  border-radius: 0.24em;
+  background: var(--cloze-reveal-bg);
+  color: var(--cloze-reveal-text);
+  border-bottom: 2.5px solid var(--cloze-blank-border);
+  font-weight: 800;
+  animation: clozeRevealPop 160ms ease-out;
+}
+
+@keyframes clozeRevealPop {
+  from {
+    opacity: 0.45;
+    transform: translateY(2px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.card-face-steps {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 0 4px;
+  flex-shrink: 0;
+}
+
+.face-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.face-step-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.face-step-btn.active {
+  background: var(--accent-front);
+  border-color: var(--accent-front);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .face-step-btn.active {
+  background: #3652cc;
+  border-color: #6885ff;
+  color: #ffffff;
+}
+
+.face-step-btn.has-cloze:not(.active) {
+  border-style: dashed;
+  border-color: var(--cloze-blank-border);
+  color: var(--cloze-blank-text);
+}
+
+.face-step-num {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.import-schema-box {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.import-schema-box .form-row {
+  margin-bottom: 0;
+}
+
+.import-preset-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+
+.import-preset-group .segmented-btn {
+  text-align: center;
+  padding: 7px 8px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.import-schema-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.import-side-count-select {
+  width: 120px;
+  flex-shrink: 0;
+  padding: 6px 10px;
+}
+
+.import-textarea-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.import-inline-col-select {
+  width: auto;
+  min-width: 84px;
+  padding: 4px 10px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.side-labels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+
+.side-label-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.side-label-caption {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.side-label-item .input {
+  padding: 6px 9px;
+  font-size: 0.84rem;
+  background: var(--bg-surface);
+}
+
+.import-cloze-config {
+  border-top: 1px solid var(--border-color);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cloze-selectors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloze-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.input-sm {
+  width: auto;
+  min-width: 110px;
+  padding: 5px 8px;
+  font-size: 0.82rem;
+  background: var(--bg-surface);
+}
+
+.cloze-arrow {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.import-existing-schema-info {
+  background: var(--accent-front-soft);
+  border: 1px solid rgba(47, 75, 196, 0.25);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.import-detect-banner {
+  background: var(--color-bookmark-bg);
+  color: var(--color-bookmark);
+  border: 1px solid rgba(146, 64, 14, 0.25);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.import-detect-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.preview-list {
+  overflow-x: auto;
+}
+
+.preview-row {
+  grid-template-columns: repeat(var(--preview-cols, 2), minmax(110px, 1fr));
+  min-width: max-content;
+}
+
+.preview-row.is-head {
+  background: var(--bg-subtle);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.card-sides-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-sides-container .form-row {
+  margin-bottom: 0;
+}
+
+.cloze-live-preview {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px dashed var(--cloze-blank-border);
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.cloze-live-preview-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--cloze-blank-text);
+  margin-bottom: 4px;
+}
+
+.quick-add-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.quick-add-fields {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.manage-card-item.is-multi-side {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.manage-card-item.quick-edit-item.is-multi-side {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.manage-sides-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 다중 면 인쇄 레이아웃 */
+.print-card-body.is-multi-back {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.print-multi-back-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.print-page.is-preview .print-multi-back-list {
+  gap: 0.9cqw;
+}
+
+.print-page.is-print-output .print-multi-back-list {
+  gap: 1.4mm;
+}
+
+.print-multi-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.print-multi-label {
+  font-weight: 700;
+  color: #4b5563;
+}
+
+.print-multi-val {
+  color: #111111;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.25;
+}
+
+.print-page.is-preview .print-multi-label {
+  font-size: 1.7cqw;
+}
+
+.print-page.is-preview .print-multi-val {
+  font-size: 2.1cqw;
+}
+
+.print-page.is-print-output .print-multi-label {
+  font-size: 6.5pt;
+}
+
+.print-page.is-print-output .print-multi-val {
+  font-size: 8pt;
+}
+
+.print-page.is-preview .print-sheet-table.is-multi-side th,
+.print-page.is-preview .print-sheet-table.is-multi-side td {
+  font-size: 1.75cqw;
+  padding: 0.5cqw 0.7cqw;
+}
+
+.print-page.is-print-output .print-sheet-table.is-multi-side th,
+.print-page.is-print-output .print-sheet-table.is-multi-side td {
+  font-size: 8pt;
+  padding: 1.1mm 1.5mm;
+}
+
+@media (pointer: coarse) {
+  .face-step-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .import-preset-group {
+    grid-template-columns: 1fr;
+  }
+
+  .import-schema-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .import-side-count-select {
+    width: 100%;
+  }
+
+  .side-labels-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .face-step-btn {
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+
+  .quick-add-row {
+    flex-direction: column;
+  }
+
+  .manage-card-item.is-multi-side,
+  .manage-card-item.quick-edit-item.is-multi-side {
+    grid-template-columns: 1fr;
+  }
+
+  .manage-sides-grid {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -9,6 +9,143 @@
   const VALID_FILTERS = { all: true, unknown: true, bookmarked: true };
   const VALID_FONT_SCALES = { normal: true, large: true, xlarge: true };
   const VALID_THEMES = { light: true, dark: true };
+  const MIN_SIDES = 2;
+  const MAX_SIDES = 10;
+  const VALID_PRESETS = { standard: true, 'vocab-4': true, custom: true };
+
+  const DECK_PRESETS = {
+    standard: {
+      id: 'standard',
+      sideCount: 2,
+      sideLabels: ['앞면', '뒷면'],
+      clozeConfig: { enabled: false, sourceSide: 0, targetSide: 2, matchInflections: true }
+    },
+    'vocab-4': {
+      id: 'vocab-4',
+      sideCount: 4,
+      sideLabels: ['단어', '의미', '예문', '예문 해석'],
+      clozeConfig: { enabled: true, sourceSide: 0, targetSide: 2, matchInflections: true }
+    },
+    custom: {
+      id: 'custom',
+      sideCount: 3,
+      sideLabels: ['1면', '2면', '3면'],
+      clozeConfig: { enabled: false, sourceSide: 0, targetSide: 2, matchInflections: true }
+    }
+  };
+
+  function clampSideCount(val, fallback) {
+    const n = Math.floor(Number(val));
+    if (!Number.isFinite(n)) return fallback || MIN_SIDES;
+    return Math.max(MIN_SIDES, Math.min(MAX_SIDES, n));
+  }
+
+  function createDefaultSideLabels(sideCount, preset) {
+    const count = clampSideCount(sideCount, MIN_SIDES);
+    if (preset === 'vocab-4' && count === 4) {
+      return ['단어', '의미', '예문', '예문 해석'];
+    }
+    if (count === 2 && preset !== 'custom') {
+      return ['앞면', '뒷면'];
+    }
+    const labels = new Array(count);
+    for (let i = 0; i < count; i++) {
+      labels[i] = (i + 1) + '면';
+    }
+    return labels;
+  }
+
+  function sanitizeClozeConfig(raw, sideCount) {
+    const count = clampSideCount(sideCount, MIN_SIDES);
+    const src = raw && typeof raw === 'object' ? raw : {};
+
+    let sourceSide = Math.floor(Number(src.sourceSide));
+    if (!Number.isFinite(sourceSide) || sourceSide < 0 || sourceSide >= count) {
+      sourceSide = 0;
+    }
+
+    let targetSide = Math.floor(Number(src.targetSide));
+    if (!Number.isFinite(targetSide) || targetSide < 0 || targetSide >= count) {
+      targetSide = Math.min(2, count - 1);
+    }
+
+    if (targetSide === sourceSide) {
+      targetSide = count > 2 && sourceSide !== 2 ? 2 : (sourceSide === 0 ? 1 : 0);
+    }
+
+    const enabled = Boolean(src.enabled) && count >= 3 && targetSide !== sourceSide;
+    return {
+      enabled: enabled,
+      sourceSide: sourceSide,
+      targetSide: targetSide,
+      matchInflections: typeof src.matchInflections === 'boolean' ? src.matchInflections : true
+    };
+  }
+
+  function sanitizeDeckSchema(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const preset = VALID_PRESETS[src.preset] ? src.preset : 'standard';
+    const defaultCount = preset === 'vocab-4' ? 4 : (preset === 'custom' ? 3 : 2);
+    const sideCount = src.sideCount != null ? clampSideCount(src.sideCount, defaultCount) : defaultCount;
+    const defaults = createDefaultSideLabels(sideCount, preset);
+
+    const sideLabels = new Array(sideCount);
+    for (let i = 0; i < sideCount; i++) {
+      const candidate = Array.isArray(src.sideLabels) && typeof src.sideLabels[i] === 'string'
+        ? src.sideLabels[i].trim()
+        : '';
+      sideLabels[i] = candidate || defaults[i];
+    }
+
+    const clozeRaw = src.clozeConfig && typeof src.clozeConfig === 'object'
+      ? src.clozeConfig
+      : (preset === 'vocab-4' ? DECK_PRESETS['vocab-4'].clozeConfig : {});
+
+    return {
+      preset: preset,
+      sideCount: sideCount,
+      sideLabels: sideLabels,
+      clozeConfig: sanitizeClozeConfig(clozeRaw, sideCount)
+    };
+  }
+
+  function normalizeSidesArray(sidesOrFront, back, sideCount, shouldTrim) {
+    const count = clampSideCount(sideCount, MIN_SIDES);
+    const out = new Array(count);
+    const source = Array.isArray(sidesOrFront)
+      ? sidesOrFront
+      : [sidesOrFront, back];
+
+    for (let i = 0; i < count; i++) {
+      const val = i < source.length && source[i] != null ? String(source[i]) : '';
+      out[i] = shouldTrim ? val.trim() : val;
+    }
+    return out;
+  }
+
+  function getCardSides(card, sideCount) {
+    if (!card || typeof card !== 'object') {
+      return normalizeSidesArray([], '', sideCount || MIN_SIDES, false);
+    }
+    const count = sideCount
+      ? clampSideCount(sideCount, MIN_SIDES)
+      : (Array.isArray(card.sides) && card.sides.length >= MIN_SIDES ? clampSideCount(card.sides.length, MIN_SIDES) : MIN_SIDES);
+    const src = Array.isArray(card.sides) ? card.sides : [card.front || '', card.back || ''];
+    return normalizeSidesArray(src, '', count, false);
+  }
+
+  function getDeckSideLabels(deck) {
+    const count = deck && deck.sideCount ? clampSideCount(deck.sideCount, MIN_SIDES) : MIN_SIDES;
+    const preset = deck && VALID_PRESETS[deck.preset] ? deck.preset : 'standard';
+    const defaults = createDefaultSideLabels(count, preset);
+    if (!deck || !Array.isArray(deck.sideLabels)) return defaults;
+    const out = new Array(count);
+    for (let i = 0; i < count; i++) {
+      const lbl = typeof deck.sideLabels[i] === 'string' ? deck.sideLabels[i].trim() : '';
+      out[i] = lbl || defaults[i];
+    }
+    return out;
+  }
 
   function generateId(prefix) {
     const rand = Math.random().toString(36).slice(2, 8);
@@ -127,6 +264,8 @@
     return {
       order: Array.isArray(cardIds) ? cardIds.slice() : [],
       index: 0,
+      faceIndex: 0,
+      clozeRevealed: false,
       isFlipped: false,
       reverseMode: false,
       filterMode: 'all',
@@ -135,16 +274,23 @@
     };
   }
 
-  function sanitizeCard(rawCard) {
+  function sanitizeCard(rawCard, sideCount) {
     if (!rawCard || typeof rawCard !== 'object') return null;
-    const front = typeof rawCard.front === 'string' ? rawCard.front : '';
-    const back = typeof rawCard.back === 'string' ? rawCard.back : '';
-    if (!front.trim() && !back.trim()) return null;
+    const count = sideCount
+      ? clampSideCount(sideCount, MIN_SIDES)
+      : (Array.isArray(rawCard.sides) && rawCard.sides.length >= MIN_SIDES ? clampSideCount(rawCard.sides.length, MIN_SIDES) : MIN_SIDES);
+    const source = Array.isArray(rawCard.sides)
+      ? rawCard.sides
+      : [typeof rawCard.front === 'string' ? rawCard.front : '', typeof rawCard.back === 'string' ? rawCard.back : ''];
+    const sides = normalizeSidesArray(source, '', count, false);
+    const hasAnyContent = sides.some(function (val) { return val.trim() !== ''; });
+    if (!hasAnyContent) return null;
 
     return {
       id: typeof rawCard.id === 'string' && rawCard.id ? rawCard.id : generateId('card'),
-      front: front,
-      back: back,
+      sides: sides,
+      front: sides[0],
+      back: sides[1] || '',
       status: VALID_STATUSES[rawCard.status] ? rawCard.status : 'unseen',
       bookmarked: Boolean(rawCard.bookmarked)
     };
@@ -152,8 +298,29 @@
 
   function sanitizeDeck(rawDeck) {
     if (!rawDeck || typeof rawDeck !== 'object') return null;
+
+    // 기존 저장본/카드에서 sideCount 추론
+    let inferredSideCount = MIN_SIDES;
+    if (rawDeck.sideCount != null && Number.isFinite(Number(rawDeck.sideCount))) {
+      inferredSideCount = clampSideCount(rawDeck.sideCount, MIN_SIDES);
+    } else if (Array.isArray(rawDeck.cards)) {
+      for (let i = 0; i < rawDeck.cards.length; i++) {
+        const c = rawDeck.cards[i];
+        if (c && Array.isArray(c.sides) && c.sides.length > inferredSideCount) {
+          inferredSideCount = clampSideCount(c.sides.length, MIN_SIDES);
+        }
+      }
+    }
+
+    const schema = sanitizeDeckSchema({
+      preset: rawDeck.preset,
+      sideCount: rawDeck.sideCount != null ? rawDeck.sideCount : (rawDeck.preset === 'vocab-4' ? 4 : inferredSideCount),
+      sideLabels: rawDeck.sideLabels,
+      clozeConfig: rawDeck.clozeConfig
+    });
+
     const cards = Array.isArray(rawDeck.cards)
-      ? rawDeck.cards.map(sanitizeCard).filter(Boolean)
+      ? rawDeck.cards.map(function (c) { return sanitizeCard(c, schema.sideCount); }).filter(Boolean)
       : [];
     const cardIdSet = new Set(cards.map(function (c) { return c.id; }));
 
@@ -187,17 +354,29 @@
       index = order.length - 1;
     }
 
+    let faceIndex = typeof rawSession.faceIndex === 'number' && Number.isFinite(rawSession.faceIndex)
+      ? Math.floor(rawSession.faceIndex)
+      : (rawSession.isFlipped ? 1 : 0);
+    if (faceIndex < 0) faceIndex = 0;
+    if (faceIndex >= schema.sideCount) faceIndex = schema.sideCount - 1;
+
     return {
       id: typeof rawDeck.id === 'string' && rawDeck.id ? rawDeck.id : generateId('deck'),
       name: typeof rawDeck.name === 'string' && rawDeck.name.trim() ? rawDeck.name.trim() : '새 덱',
       folderId: typeof rawDeck.folderId === 'string' && rawDeck.folderId.trim() ? rawDeck.folderId.trim() : null,
+      preset: schema.preset,
+      sideCount: schema.sideCount,
+      sideLabels: schema.sideLabels,
+      clozeConfig: schema.clozeConfig,
       createdAt: typeof rawDeck.createdAt === 'number' ? rawDeck.createdAt : Date.now(),
       updatedAt: typeof rawDeck.updatedAt === 'number' ? rawDeck.updatedAt : Date.now(),
       cards: cards,
       session: {
         order: order,
         index: index,
-        isFlipped: Boolean(rawSession.isFlipped),
+        faceIndex: faceIndex,
+        clozeRevealed: Boolean(rawSession.clozeRevealed),
+        isFlipped: faceIndex > 0,
         reverseMode: Boolean(rawSession.reverseMode),
         filterMode: filterMode,
         isShuffled: Boolean(rawSession.isShuffled),
@@ -310,6 +489,8 @@
       deck.session.order = shuffleArray(ids);
       deck.session.isShuffled = true;
       deck.session.index = 0;
+      deck.session.faceIndex = 0;
+      deck.session.clozeRevealed = false;
       deck.session.isFlipped = false;
       deck.session.isCompleted = false;
       return;
@@ -325,6 +506,8 @@
       deck.session.order = ids;
       deck.session.isShuffled = false;
       deck.session.index = 0;
+      deck.session.faceIndex = 0;
+      deck.session.clozeRevealed = false;
       deck.session.isFlipped = false;
       deck.session.isCompleted = false;
     }
@@ -337,18 +520,34 @@
     }
   }
 
-  function createDeck(state, name, parsedCards, folderId) {
+  function isValidCardSides(sides) {
+    if (!Array.isArray(sides) || sides.length < MIN_SIDES) return false;
+    if (!sides[0] || !sides[0].trim()) return false;
+    for (let i = 1; i < sides.length; i++) {
+      if (sides[i] && sides[i].trim()) return true;
+    }
+    return false;
+  }
+
+  function createDeck(state, name, parsedCards, folderId, schemaOptions) {
     const now = Date.now();
+    const schema = sanitizeDeckSchema(schemaOptions);
     const cards = Array.isArray(parsedCards)
       ? parsedCards.map(function (item) {
+          const src = item && Array.isArray(item.sides)
+            ? item.sides
+            : [item ? item.front : '', item ? item.back : ''];
+          const sides = normalizeSidesArray(src, '', schema.sideCount, true);
+          if (!isValidCardSides(sides)) return null;
           return {
             id: generateId('card'),
-            front: String(item.front || '').trim(),
-            back: String(item.back || '').trim(),
+            sides: sides,
+            front: sides[0],
+            back: sides[1] || '',
             status: 'unseen',
             bookmarked: false
           };
-        }).filter(function (c) { return c.front && c.back; })
+        }).filter(Boolean)
       : [];
 
     const folders = Array.isArray(state.folders) ? state.folders : [];
@@ -360,6 +559,10 @@
       id: generateId('deck'),
       name: (name || '').trim() || '새 덱 ' + (state.decks.length + 1),
       folderId: validFolderId,
+      preset: schema.preset,
+      sideCount: schema.sideCount,
+      sideLabels: schema.sideLabels,
+      clozeConfig: schema.clozeConfig,
       createdAt: now,
       updatedAt: now,
       cards: cards,
@@ -369,6 +572,32 @@
     state.decks.push(deck);
     state.activeDeckId = deck.id;
     return deck;
+  }
+
+  function updateDeckSchema(deck, schemaOptions) {
+    if (!deck) return false;
+    const schema = sanitizeDeckSchema(schemaOptions);
+    deck.preset = schema.preset;
+    deck.sideCount = schema.sideCount;
+    deck.sideLabels = schema.sideLabels;
+    deck.clozeConfig = schema.clozeConfig;
+
+    if (Array.isArray(deck.cards)) {
+      deck.cards.forEach(function (card) {
+        const sides = getCardSides(card, schema.sideCount);
+        card.sides = sides;
+        card.front = sides[0];
+        card.back = sides[1] || '';
+      });
+    }
+
+    if (deck.session) {
+      deck.session.faceIndex = 0;
+      deck.session.clozeRevealed = false;
+      deck.session.isFlipped = false;
+    }
+    deck.updatedAt = Date.now();
+    return true;
   }
 
   function createFolder(state, name) {
@@ -548,17 +777,24 @@
 
   function addCardsToDeck(deck, parsedCards, mode) {
     if (!deck || !Array.isArray(parsedCards)) return 0;
+    const sideCount = clampSideCount(deck.sideCount, MIN_SIDES);
     const newCards = parsedCards
       .map(function (item) {
+        const src = item && Array.isArray(item.sides)
+          ? item.sides
+          : [item ? item.front : '', item ? item.back : ''];
+        const sides = normalizeSidesArray(src, '', sideCount, true);
+        if (!isValidCardSides(sides)) return null;
         return {
           id: generateId('card'),
-          front: String(item.front || '').trim(),
-          back: String(item.back || '').trim(),
+          sides: sides,
+          front: sides[0],
+          back: sides[1] || '',
           status: 'unseen',
           bookmarked: false
         };
       })
-      .filter(function (c) { return c.front && c.back; });
+      .filter(Boolean);
 
     if (mode === 'replace') {
       deck.cards = newCards;
@@ -566,6 +802,8 @@
       deck.session.isShuffled = false;
       deck.session.order = newCards.map(function (c) { return c.id; });
       deck.session.index = 0;
+      deck.session.faceIndex = 0;
+      deck.session.clozeRevealed = false;
       deck.session.isFlipped = false;
       deck.session.isCompleted = false;
     } else {
@@ -582,16 +820,17 @@
     return newCards.length;
   }
 
-  function addSingleCard(deck, front, back) {
+  function addSingleCard(deck, sidesOrFront, back) {
     if (!deck) return null;
-    const f = String(front || '').trim();
-    const b = String(back || '').trim();
-    if (!f || !b) return null;
+    const sideCount = clampSideCount(deck.sideCount, MIN_SIDES);
+    const sides = normalizeSidesArray(sidesOrFront, back, sideCount, true);
+    if (!isValidCardSides(sides)) return null;
 
     const card = {
       id: generateId('card'),
-      front: f,
-      back: b,
+      sides: sides,
+      front: sides[0],
+      back: sides[1] || '',
       status: 'unseen',
       bookmarked: false
     };
@@ -604,15 +843,16 @@
     return card;
   }
 
-  function updateCard(deck, cardId, front, back) {
+  function updateCard(deck, cardId, sidesOrFront, back) {
     const card = getCardById(deck, cardId);
     if (!card) return false;
-    const f = String(front || '').trim();
-    const b = String(back || '').trim();
-    if (!f || !b) return false;
+    const sideCount = clampSideCount(deck.sideCount, MIN_SIDES);
+    const sides = normalizeSidesArray(sidesOrFront, back, sideCount, true);
+    if (!isValidCardSides(sides)) return false;
 
-    card.front = f;
-    card.back = b;
+    card.sides = sides;
+    card.front = sides[0];
+    card.back = sides[1] || '';
     deck.updatedAt = Date.now();
     return true;
   }
@@ -629,9 +869,13 @@
       if (deck.session.order.length === 0) {
         deck.session.index = 0;
         deck.session.isCompleted = false;
+        deck.session.faceIndex = 0;
+        deck.session.clozeRevealed = false;
         deck.session.isFlipped = false;
       } else if (deck.session.index >= deck.session.order.length) {
         deck.session.index = deck.session.order.length - 1;
+        deck.session.faceIndex = 0;
+        deck.session.clozeRevealed = false;
         deck.session.isFlipped = false;
       } else if (orderIdx < deck.session.index) {
         deck.session.index = Math.max(0, deck.session.index - 1);
@@ -755,11 +999,15 @@
       if (nextOrder.length === 0) {
         deck.session.index = 0;
         deck.session.isCompleted = false;
+        deck.session.faceIndex = 0;
+        deck.session.clozeRevealed = false;
         deck.session.isFlipped = false;
       } else {
         const shifted = Math.max(0, oldIndex - removedBeforeIndex);
         if (shifted >= nextOrder.length) {
           deck.session.index = nextOrder.length - 1;
+          deck.session.faceIndex = 0;
+          deck.session.clozeRevealed = false;
           deck.session.isFlipped = false;
         } else {
           deck.session.index = shifted;
@@ -785,11 +1033,14 @@
     const selectedCards = sourceDeck.cards.filter(function (c) { return idSet.has(c.id); });
     if (selectedCards.length === 0) return 0;
 
+    const targetSideCount = clampSideCount(targetDeck.sideCount, MIN_SIDES);
     const copiedCards = selectedCards.map(function (c) {
+      const sides = getCardSides(c, targetSideCount);
       return {
         id: generateId('card'),
-        front: c.front,
-        back: c.back,
+        sides: sides,
+        front: sides[0],
+        back: sides[1] || '',
         status: VALID_STATUSES[c.status] ? c.status : 'unseen',
         bookmarked: Boolean(c.bookmarked)
       };
@@ -864,8 +1115,16 @@
 
   const api = {
     STORAGE_KEY: STORAGE_KEY,
+    MIN_SIDES: MIN_SIDES,
+    MAX_SIDES: MAX_SIDES,
+    DECK_PRESETS: DECK_PRESETS,
     generateId: generateId,
     shuffleArray: shuffleArray,
+    createDefaultSideLabels: createDefaultSideLabels,
+    sanitizeClozeConfig: sanitizeClozeConfig,
+    sanitizeDeckSchema: sanitizeDeckSchema,
+    getCardSides: getCardSides,
+    getDeckSideLabels: getDeckSideLabels,
     createDefaultState: createDefaultState,
     createDefaultPresentationSettings: createDefaultPresentationSettings,
     sanitizePresentationSettings: sanitizePresentationSettings,
@@ -878,6 +1137,7 @@
     getFilteredCardIds: getFilteredCardIds,
     rebuildSessionOrder: rebuildSessionOrder,
     createDeck: createDeck,
+    updateDeckSchema: updateDeckSchema,
     renameDeck: renameDeck,
     deleteDeck: deleteDeck,
     sanitizeFolder: sanitizeFolder,

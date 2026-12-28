@@ -7,6 +7,7 @@
   const App = root.FlashcardApp;
   const Parser = App.Parser;
   const Storage = App.Storage;
+  const Cloze = App.Cloze;
   const TTS = App.TTS;
   const Sync = App.Sync;
   const Print = App.Print;
@@ -21,7 +22,9 @@
   let manageFilter = 'all'; // 'all' | 'known' | 'unknown' | 'unseen' | 'bookmarked'
   let manageMode = 'browse'; // 'browse' | 'quick-edit' | 'select'
   let selectedCardIds = new Set();
-  let parsedImportResult = { cards: [], skippedRows: 0, extraColumnRows: 0 };
+  let parsedImportResult = { cards: [], skippedRows: 0, extraColumnRows: 0, partialSideRows: 0, detectedMaxColumns: 0 };
+  let importSchemaDraft = null;
+  let renameSchemaDraft = null;
   let editingCardId = null;
   let renamingDeckId = null;
   let editingFolderId = null;
@@ -44,7 +47,8 @@
     order: [],
     reverseMode: false,
     index: 0,
-    phase: 0, // 0: 출제면, 1: 정답면
+    stepIndex: 0,
+    steps: [],
     paused: false,
     isFinished: false,
     autoAdvance: true,
@@ -85,21 +89,27 @@
       'btn-retry-unknown', 'comp-retry-count', 'btn-restart-shuffle', 'btn-restart-all', 'btn-retry-bookmarked', 'btn-back-to-last',
       'card-stage', 'flashcard', 'card-watermark', 'card-face-badge', 'card-reverse-badge', 'card-status-chip',
       'btn-card-tts', 'btn-card-bookmark', 'btn-card-edit', 'btn-card-delete',
-      'card-body', 'card-text', 'card-hint',
+      'card-face-steps', 'card-body', 'card-text', 'card-hint',
       'btn-prev', 'btn-unknown', 'btn-flip', 'label-flip', 'btn-known', 'btn-next', 'label-next',
       'manage-view', 'manage-search', 'btn-manage-add-one', 'btn-manage-paste',
       'btn-manage-upload', 'btn-manage-download', 'btn-manage-quick-edit', 'btn-manage-select-mode',
-      'quick-add-row', 'quick-add-front', 'quick-add-back', 'btn-quick-add-submit',
+      'quick-add-row', 'quick-add-fields', 'btn-quick-add-submit',
       'bulk-action-bar', 'bulk-select-all', 'bulk-selected-count',
       'btn-bulk-bookmark-on', 'btn-bulk-bookmark-off', 'btn-bulk-transfer', 'btn-bulk-delete',
       'manage-count-info', 'btn-reset-progress', 'card-list',
       'hidden-file-input',
       'import-modal', 'import-mode-select', 'import-deck-name-row', 'import-deck-name',
       'import-deck-folder-row', 'import-deck-folder',
-      'txt-dropzone', 'btn-modal-pick-file', 'import-textarea',
-      'import-preview-box', 'import-preview-count', 'import-preview-warn', 'import-preview-list', 'btn-import-confirm',
-      'card-modal', 'card-modal-title', 'card-front-input', 'card-back-input', 'btn-card-save',
-      'deck-rename-modal', 'deck-rename-input', 'deck-folder-select', 'btn-deck-rename-save',
+      'import-schema-section', 'import-preset-group', 'import-side-count-select', 'import-side-labels-grid',
+      'import-cloze-row', 'import-cloze-enabled', 'import-cloze-selectors', 'import-cloze-source', 'import-cloze-target',
+      'import-existing-schema-info',
+      'txt-dropzone', 'btn-modal-pick-file', 'import-textarea', 'import-textarea-label', 'import-textarea-hint', 'import-inline-col-select',
+      'import-preview-box', 'import-detect-banner', 'import-preview-count', 'import-preview-warn', 'import-preview-list', 'btn-import-confirm',
+      'card-modal', 'card-modal-title', 'card-sides-container', 'card-cloze-preview', 'btn-card-save',
+      'deck-rename-modal', 'deck-rename-input', 'deck-folder-select',
+      'rename-preset-group', 'rename-side-count-select', 'rename-side-labels-grid',
+      'rename-cloze-row', 'rename-cloze-enabled', 'rename-cloze-selectors', 'rename-cloze-source', 'rename-cloze-target',
+      'btn-deck-rename-save',
       'folder-modal', 'folder-modal-title', 'folder-name-input', 'btn-folder-save',
       'transfer-modal', 'transfer-modal-title', 'transfer-summary', 'transfer-target-deck', 'transfer-mode-select', 'btn-transfer-confirm',
       'tts-modal', 'tts-lang-front', 'tts-lang-back', 'tts-rate-select',
@@ -335,6 +345,231 @@
     dom['btn-confirm-ok'].textContent = opts.confirmText || '확인';
     pendingConfirmCallback = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
     openModal('confirm-modal');
+  }
+
+  /* =========================================================
+     다중 면(N면) & 빈칸(Cloze) 공용 헬퍼
+     ========================================================= */
+  function getDeckSideCount(deck) {
+    return deck && Number.isFinite(Number(deck.sideCount)) && Number(deck.sideCount) >= 2
+      ? Math.max(Storage.MIN_SIDES, Math.min(Storage.MAX_SIDES, Math.floor(Number(deck.sideCount))))
+      : 2;
+  }
+
+  function getDeckSideLabels(deck) {
+    return Storage.getDeckSideLabels(deck);
+  }
+
+  function getCardSides(deck, card) {
+    return Storage.getCardSides(card, getDeckSideCount(deck));
+  }
+
+  function getActiveSideIndices(deck, card) {
+    const sideCount = getDeckSideCount(deck);
+    const sides = getCardSides(deck, card);
+    const indices = [0];
+    for (let i = 1; i < sideCount; i++) {
+      if (sides[i].trim() !== '') {
+        indices.push(i);
+      }
+    }
+    if (indices.length === 1 && sideCount >= 2) {
+      indices.push(1);
+    }
+    if (deck && deck.session && deck.session.reverseMode) {
+      indices.reverse();
+    }
+    return indices;
+  }
+
+  function getClozeForSide(deck, card, actualSideIdx) {
+    if (!Cloze || !deck || !card || !deck.clozeConfig || !deck.clozeConfig.enabled) {
+      return null;
+    }
+    const cfg = deck.clozeConfig;
+    if (actualSideIdx !== cfg.targetSide) return null;
+    const sides = getCardSides(deck, card);
+    const sourceText = sides[cfg.sourceSide] || '';
+    const targetText = sides[actualSideIdx] || '';
+    if (!sourceText.trim() || !targetText.trim()) return null;
+    const res = Cloze.buildClozeSegments(targetText, sourceText, {
+      matchInflections: cfg.matchInflections !== false
+    });
+    return res && res.hasMatch ? res : null;
+  }
+
+  function renderCardContent(containerEl, text, clozeResult, clozeRevealed) {
+    containerEl.innerHTML = '';
+    if (clozeResult && clozeResult.hasMatch && Array.isArray(clozeResult.segments)) {
+      clozeResult.segments.forEach(function (seg) {
+        if (seg.type === 'cloze') {
+          const span = document.createElement('span');
+          if (clozeRevealed) {
+            span.className = 'cloze-revealed';
+            span.textContent = seg.original;
+          } else {
+            span.className = 'cloze-blank';
+            span.textContent = '(   )';
+          }
+          containerEl.appendChild(span);
+        } else {
+          containerEl.appendChild(document.createTextNode(seg.text));
+        }
+      });
+      return;
+    }
+    containerEl.textContent = text;
+  }
+
+  function resolveTtsLangForSide(actualSideIdx) {
+    if (actualSideIdx === 0) return state.settings.ttsLangFront;
+    if (actualSideIdx === 1) return state.settings.ttsLangBack;
+    return 'auto';
+  }
+
+  function createSchemaDraftFromDeck(deck) {
+    return Storage.sanitizeDeckSchema({
+      preset: deck ? deck.preset : 'standard',
+      sideCount: deck ? deck.sideCount : 2,
+      sideLabels: deck ? deck.sideLabels : undefined,
+      clozeConfig: deck ? deck.clozeConfig : undefined
+    });
+  }
+
+  function createSchemaDraftFromPreset(presetId, currentDraft, sideCountOverride) {
+    if (presetId === 'vocab-4') {
+      return Storage.sanitizeDeckSchema({
+        preset: 'vocab-4',
+        sideCount: 4,
+        sideLabels: ['단어', '의미', '예문', '예문 해석'],
+        clozeConfig: { enabled: true, sourceSide: 0, targetSide: 2, matchInflections: true }
+      });
+    }
+    if (presetId === 'standard') {
+      return Storage.sanitizeDeckSchema({
+        preset: 'standard',
+        sideCount: 2,
+        sideLabels: ['앞면', '뒷면'],
+        clozeConfig: { enabled: false, sourceSide: 0, targetSide: 2, matchInflections: true }
+      });
+    }
+    const nextCount = sideCountOverride != null
+      ? Math.max(2, Math.min(10, Math.floor(Number(sideCountOverride))))
+      : (currentDraft && currentDraft.sideCount >= 3 ? currentDraft.sideCount : 3);
+    const defaults = Storage.createDefaultSideLabels(nextCount, 'custom');
+    const prevLabels = currentDraft && Array.isArray(currentDraft.sideLabels) ? currentDraft.sideLabels : [];
+    const nextLabels = new Array(nextCount);
+    for (let i = 0; i < nextCount; i++) {
+      nextLabels[i] = prevLabels[i] && prevLabels[i].trim() ? prevLabels[i].trim() : defaults[i];
+    }
+    const prevCloze = currentDraft && currentDraft.clozeConfig ? currentDraft.clozeConfig : {};
+    return Storage.sanitizeDeckSchema({
+      preset: 'custom',
+      sideCount: nextCount,
+      sideLabels: nextLabels,
+      clozeConfig: {
+        enabled: nextCount >= 3 && Boolean(prevCloze.enabled),
+        sourceSide: prevCloze.sourceSide,
+        targetSide: prevCloze.targetSide,
+        matchInflections: true
+      }
+    });
+  }
+
+  function renderSchemaEditorUI(prefix, draft, onChange) {
+    const presetGroup = dom[prefix + '-preset-group'];
+    const countSelect = dom[prefix + '-side-count-select'];
+    const labelsGrid = dom[prefix + '-side-labels-grid'];
+    const clozeRow = dom[prefix + '-cloze-row'];
+    const clozeCheckbox = dom[prefix + '-cloze-enabled'];
+    const clozeSelectors = dom[prefix + '-cloze-selectors'];
+    const clozeSource = dom[prefix + '-cloze-source'];
+    const clozeTarget = dom[prefix + '-cloze-target'];
+
+    if (!draft) return;
+
+    if (presetGroup) {
+      presetGroup.querySelectorAll('[data-' + prefix + '-preset]').forEach(function (btn) {
+        const active = btn.getAttribute('data-' + prefix + '-preset') === draft.preset;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    if (countSelect) {
+      countSelect.value = String(draft.sideCount);
+    }
+
+    if (labelsGrid) {
+      labelsGrid.innerHTML = '';
+      for (let i = 0; i < draft.sideCount; i++) {
+        (function (idx) {
+          const item = document.createElement('div');
+          item.className = 'side-label-item';
+
+          const cap = document.createElement('label');
+          cap.className = 'side-label-caption';
+          cap.setAttribute('for', prefix + '-side-label-' + idx);
+          cap.textContent = (idx + 1) + '면';
+
+          const inp = document.createElement('input');
+          inp.id = prefix + '-side-label-' + idx;
+          inp.type = 'text';
+          inp.className = 'input';
+          inp.maxLength = 24;
+          inp.value = draft.sideLabels[idx] || ((idx + 1) + '면');
+          inp.addEventListener('input', function () {
+            draft.sideLabels[idx] = inp.value.trim() || ((idx + 1) + '면');
+            if (draft.preset !== 'custom') {
+              draft.preset = 'custom';
+              if (presetGroup) {
+                presetGroup.querySelectorAll('[data-' + prefix + '-preset]').forEach(function (b) {
+                  const isCustom = b.getAttribute('data-' + prefix + '-preset') === 'custom';
+                  b.classList.toggle('active', isCustom);
+                  b.setAttribute('aria-pressed', String(isCustom));
+                });
+              }
+            }
+            populateClozeSelectOptions();
+            if (typeof onChange === 'function') onChange();
+          });
+
+          item.appendChild(cap);
+          item.appendChild(inp);
+          labelsGrid.appendChild(item);
+        })(i);
+      }
+    }
+
+    function populateClozeSelectOptions() {
+      if (!clozeSource || !clozeTarget) return;
+      clozeSource.innerHTML = '';
+      clozeTarget.innerHTML = '';
+      for (let i = 0; i < draft.sideCount; i++) {
+        const text = (i + 1) + '면 · ' + (draft.sideLabels[i] || ((i + 1) + '면'));
+        const opt1 = document.createElement('option');
+        opt1.value = String(i);
+        opt1.textContent = text;
+        clozeSource.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = String(i);
+        opt2.textContent = text;
+        clozeTarget.appendChild(opt2);
+      }
+      clozeSource.value = String(draft.clozeConfig.sourceSide);
+      clozeTarget.value = String(draft.clozeConfig.targetSide);
+    }
+
+    if (clozeRow) {
+      const canCloze = draft.sideCount >= 3;
+      clozeRow.classList.toggle('hidden', !canCloze);
+      if (canCloze) {
+        if (clozeCheckbox) clozeCheckbox.checked = Boolean(draft.clozeConfig.enabled);
+        if (clozeSelectors) clozeSelectors.classList.toggle('hidden', !draft.clozeConfig.enabled);
+        populateClozeSelectOptions();
+      }
+    }
   }
 
   /* =========================================================
@@ -676,8 +911,15 @@
     dom['btn-shuffle'].classList.toggle('active', session.isShuffled);
     dom['label-shuffle'].textContent = session.isShuffled ? '원래 순서' : '랜덤 섞기';
 
+    const sideCount = getDeckSideCount(deck);
     dom['btn-reverse'].classList.toggle('active', session.reverseMode);
-    dom['label-reverse'].textContent = session.reverseMode ? '뒤→앞 (역방향)' : '앞→뒤';
+    if (sideCount >= 3) {
+      dom['label-reverse'].textContent = session.reverseMode
+        ? sideCount + '→1면 (역방향)'
+        : '1→' + sideCount + '면';
+    } else {
+      dom['label-reverse'].textContent = session.reverseMode ? '뒤→앞 (역방향)' : '앞→뒤';
+    }
 
     dom['stat-known'].textContent = String(counts.known);
     dom['stat-unknown'].textContent = String(counts.unknown);
@@ -752,18 +994,81 @@
     dom['progress-fill'].style.width = pct + '%';
     dom['progress-text'].textContent = (safeIndex + 1) + ' / ' + orderLen;
 
-    // 현재 보여줄 면 결정 (reverseMode 반영)
-    const showingBackData = session.reverseMode ? !session.isFlipped : session.isFlipped;
-    const visibleText = showingBackData ? card.back : card.front;
-    const isAnswerSide = session.isFlipped;
+    // 현재 보여줄 면 결정 (N면 + reverseMode + cloze 반영)
+    const sideLabels = getDeckSideLabels(deck);
+    const sides = getCardSides(deck, card);
+    const activeSides = getActiveSideIndices(deck, card);
+
+    let faceIndex = Number.isFinite(Number(session.faceIndex)) ? Math.floor(Number(session.faceIndex)) : 0;
+    if (faceIndex < 0) faceIndex = 0;
+    if (faceIndex >= activeSides.length) faceIndex = activeSides.length - 1;
+    session.faceIndex = faceIndex;
+    session.isFlipped = faceIndex > 0;
+
+    const actualSideIdx = activeSides[faceIndex];
+    const visibleText = sides[actualSideIdx] || '';
+    const clozeResult = getClozeForSide(deck, card, actualSideIdx);
+    const hasCloze = Boolean(clozeResult && clozeResult.hasMatch);
+    const clozeRevealed = hasCloze && Boolean(session.clozeRevealed);
+    if (!hasCloze) {
+      session.clozeRevealed = false;
+    }
+
+    const isAnswerSide = faceIndex > 0;
+    const isMulti = sideCount >= 3;
     const isLast = safeIndex >= orderLen - 1;
     const status = card.status || 'unseen';
+    const nextFacePos = (faceIndex + 1) % activeSides.length;
+    const nextActualSideIdx = activeSides[nextFacePos];
+    const nextLabel = sideLabels[nextActualSideIdx] || ((nextActualSideIdx + 1) + '면');
 
     dom['flashcard'].setAttribute('data-status', status);
     dom['flashcard'].classList.toggle('is-back', isAnswerSide);
-    dom['card-face-badge'].textContent = (isAnswerSide ? 'A · ' : 'Q · ') + (showingBackData ? '뒷면' : '앞면');
-    dom['card-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
-    dom['card-watermark'].setAttribute('data-letter', isAnswerSide ? 'A' : 'Q');
+
+    if (isMulti) {
+      let badgeSuffix = '';
+      if (hasCloze) {
+        badgeSuffix = clozeRevealed ? ' · 정답 공개' : ' · 빈칸';
+      }
+      dom['card-face-badge'].textContent = (actualSideIdx + 1) + '/' + sideCount + ' · ' + sideLabels[actualSideIdx] + badgeSuffix;
+      dom['card-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
+      dom['card-watermark'].setAttribute('data-letter', String(actualSideIdx + 1));
+
+      const stepsEl = dom['card-face-steps'];
+      stepsEl.innerHTML = '';
+      stepsEl.classList.remove('hidden');
+      activeSides.forEach(function (sIdx, pos) {
+        const btn = document.createElement('button');
+        const stepHasCloze = Boolean(deck.clozeConfig && deck.clozeConfig.enabled && sIdx === deck.clozeConfig.targetSide);
+        btn.type = 'button';
+        btn.className = 'face-step-btn'
+          + (pos === faceIndex ? ' active' : '')
+          + (stepHasCloze ? ' has-cloze' : '');
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(pos === faceIndex));
+
+        const numSpan = document.createElement('span');
+        numSpan.className = 'face-step-num';
+        numSpan.textContent = String(sIdx + 1);
+        const lblSpan = document.createElement('span');
+        lblSpan.textContent = sideLabels[sIdx] + (stepHasCloze ? ' ( )' : '');
+        btn.appendChild(numSpan);
+        btn.appendChild(lblSpan);
+
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          jumpToFace(pos);
+        });
+        stepsEl.appendChild(btn);
+      });
+    } else {
+      dom['card-face-steps'].classList.add('hidden');
+      dom['card-face-steps'].innerHTML = '';
+      dom['card-face-badge'].textContent = (isAnswerSide ? 'A · ' : 'Q · ') + sideLabels[actualSideIdx];
+      dom['card-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
+      dom['card-watermark'].setAttribute('data-letter', isAnswerSide ? 'A' : 'Q');
+    }
+
     dom['card-reverse-badge'].classList.toggle('hidden', !session.reverseMode);
 
     if (status === 'known') {
@@ -787,28 +1092,46 @@
 
     const typo = getTextTypography(visibleText);
     const textEl = dom['card-text'];
-    textEl.textContent = visibleText;
+    renderCardContent(textEl, visibleText, clozeResult, clozeRevealed);
     textEl.className = 'card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
 
     // 긴 멀티라인 글은 스크롤 가능하도록 상단 정렬
     dom['card-body'].scrollTop = 0;
     dom['card-body'].classList.toggle('align-top', typo.tierClass === 'tier-xl' || typo.multilineLeft);
 
-    dom['label-flip'].textContent = isAnswerSide ? '질문 보기' : '정답 보기';
-    if (isTouchDevice()) {
-      if (isAnswerSide) {
+    const isLastFace = faceIndex >= activeSides.length - 1;
+    if (!isMulti) {
+      dom['label-flip'].textContent = isAnswerSide ? '질문 보기' : '정답 보기';
+      if (isTouchDevice()) {
+        if (isAnswerSide) {
+          dom['card-hint'].textContent = isLast
+            ? '알아요 · 몰라요 체크 후 완료 보기'
+            : '알아요 · 몰라요 체크 후 스와이프로 이동';
+        } else {
+          dom['card-hint'].textContent = '카드를 탭해 정답 확인 · 좌우 스와이프로 이동';
+        }
+      } else if (isAnswerSide) {
         dom['card-hint'].textContent = isLast
-          ? '알아요 · 몰라요 체크 후 완료 보기'
-          : '알아요 · 몰라요 체크 후 스와이프로 이동';
+          ? '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 완료 요약 보기'
+          : '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 다음 카드 이동';
       } else {
-        dom['card-hint'].textContent = '카드를 탭해 정답 확인 · 좌우 스와이프로 이동';
+        dom['card-hint'].textContent = '카드 클릭 또는 Space 키로 정답 확인';
       }
-    } else if (isAnswerSide) {
-      dom['card-hint'].textContent = isLast
-        ? '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 완료 요약 보기'
-        : '알아요(↑) · 몰라요(↓)로 체크 후 → 키로 다음 카드 이동';
+    } else if (hasCloze && !clozeRevealed) {
+      dom['label-flip'].textContent = '빈칸 정답 보기';
+      dom['card-hint'].textContent = isTouchDevice()
+        ? '카드를 탭하면 ( ) 빈칸의 단어가 공개됩니다'
+        : '카드 클릭 또는 Space 키로 ( ) 빈칸 단어 확인';
+    } else if (isLastFace) {
+      dom['label-flip'].textContent = (nextActualSideIdx + 1) + '면으로 돌아가기';
+      dom['card-hint'].textContent = isTouchDevice()
+        ? '알아요 · 몰라요 체크 후 스와이프 이동 · 탭하면 첫 면으로'
+        : '알아요(↑) · 몰라요(↓) 체크 후 → 이동 · 클릭/Space로 첫 면으로';
     } else {
-      dom['card-hint'].textContent = '카드 클릭 또는 Space 키로 정답 확인';
+      dom['label-flip'].textContent = '다음 면 (' + nextLabel + ')';
+      dom['card-hint'].textContent = isTouchDevice()
+        ? '카드를 탭해 다음 면(' + nextLabel + ') 확인'
+        : '카드 클릭 또는 Space 키로 다음 면(' + nextLabel + ') 확인';
     }
 
     dom['btn-prev'].disabled = safeIndex === 0;
@@ -825,7 +1148,10 @@
       if (manageFilter === 'unseen' && c.status !== 'unseen') return false;
       if (manageFilter === 'bookmarked' && !c.bookmarked) return false;
       if (!q) return true;
-      return c.front.toLowerCase().indexOf(q) !== -1 || c.back.toLowerCase().indexOf(q) !== -1;
+      const sides = getCardSides(deck, c);
+      return sides.some(function (s) {
+        return s.toLowerCase().indexOf(q) !== -1;
+      });
     });
   }
 
@@ -896,6 +1222,28 @@
     dom['quick-add-row'].classList.toggle('hidden', !isQuickEdit);
     dom['bulk-action-bar'].classList.toggle('hidden', !isSelect);
 
+    const sideCount = getDeckSideCount(deck);
+    const sideLabels = getDeckSideLabels(deck);
+    const isMulti = sideCount >= 3;
+
+    if (isQuickEdit && dom['quick-add-fields']) {
+      dom['quick-add-fields'].innerHTML = '';
+      for (let i = 0; i < sideCount; i++) {
+        const ta = document.createElement('textarea');
+        ta.className = 'input quick-edit-textarea';
+        ta.rows = 2;
+        ta.setAttribute('data-quick-side-idx', String(i));
+        ta.placeholder = '새 카드 ' + sideLabels[i] + (i === sideCount - 1 ? '... (Ctrl+Enter 추가)' : '...');
+        ta.addEventListener('keydown', function (e) {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            handleQuickAddCard();
+          }
+        });
+        dom['quick-add-fields'].appendChild(ta);
+      }
+    }
+
     const filtered = getFilteredManageCards(deck);
     const q = searchQuery.trim();
     const isFiltered = Boolean(q) || manageFilter !== 'all';
@@ -921,57 +1269,59 @@
     }
 
     filtered.forEach(function (card, idx) {
+      const cardSides = getCardSides(deck, card);
       const row = document.createElement('div');
       row.className = 'manage-card-item'
         + (isQuickEdit ? ' quick-edit-item' : '')
+        + (isMulti ? ' is-multi-side' : '')
         + (isSelect && selectedCardIds.has(card.id) ? ' is-selected' : '');
 
       if (isQuickEdit) {
-        const colFront = document.createElement('div');
-        colFront.className = 'manage-col';
-        const lblFront = document.createElement('div');
-        lblFront.className = 'manage-col-label';
-        lblFront.textContent = '앞면';
-        const inputFront = document.createElement('textarea');
-        inputFront.className = 'input quick-edit-textarea';
-        inputFront.rows = 2;
-        inputFront.value = card.front;
-        inputFront.setAttribute('aria-label', '카드 앞면 수정');
-        colFront.appendChild(lblFront);
-        colFront.appendChild(inputFront);
+        const inputs = [];
+        const targetContainer = isMulti ? document.createElement('div') : row;
+        if (isMulti) targetContainer.className = 'manage-sides-grid';
 
-        const colBack = document.createElement('div');
-        colBack.className = 'manage-col';
-        const lblBack = document.createElement('div');
-        lblBack.className = 'manage-col-label';
-        lblBack.textContent = '뒷면';
-        const inputBack = document.createElement('textarea');
-        inputBack.className = 'input quick-edit-textarea';
-        inputBack.rows = 2;
-        inputBack.value = card.back;
-        inputBack.setAttribute('aria-label', '카드 뒷면 수정');
-        colBack.appendChild(lblBack);
-        colBack.appendChild(inputBack);
+        for (let sIdx = 0; sIdx < sideCount; sIdx++) {
+          const col = document.createElement('div');
+          col.className = 'manage-col';
+          const lbl = document.createElement('div');
+          lbl.className = 'manage-col-label';
+          lbl.textContent = isMulti ? ((sIdx + 1) + ' · ' + sideLabels[sIdx]) : sideLabels[sIdx];
+          const inp = document.createElement('textarea');
+          inp.className = 'input quick-edit-textarea';
+          inp.rows = 2;
+          inp.value = cardSides[sIdx];
+          inp.setAttribute('aria-label', sideLabels[sIdx] + ' 수정');
+          col.appendChild(lbl);
+          col.appendChild(inp);
+          targetContainer.appendChild(col);
+          inputs.push(inp);
+        }
 
         const handleInlineSave = function () {
-          const nextFront = inputFront.value.trim();
-          const nextBack = inputBack.value.trim();
-          if (!nextFront || !nextBack) {
-            inputFront.value = card.front;
-            inputBack.value = card.back;
-            showToast('앞면과 뒷면은 비워둘 수 없어 원래 내용으로 되돌렸습니다.');
+          const nextSides = inputs.map(function (el) { return el.value.trim(); });
+          const hasFirst = Boolean(nextSides[0]);
+          const hasOther = nextSides.slice(1).some(Boolean);
+          if (!hasFirst || !hasOther) {
+            inputs.forEach(function (el, i) { el.value = cardSides[i]; });
+            showToast('1면과 나머지 면 중 최소 1곳은 비워둘 수 없어 원래 내용으로 되돌렸습니다.');
             return;
           }
-          if (nextFront !== card.front || nextBack !== card.back) {
-            Storage.updateCard(deck, card.id, nextFront, nextBack);
+          const changed = nextSides.some(function (val, i) { return val !== cardSides[i]; });
+          if (changed) {
+            Storage.updateCard(deck, card.id, nextSides);
+            for (let i = 0; i < sideCount; i++) cardSides[i] = nextSides[i];
             clearUndoState();
             persistState();
             renderSidebar();
           }
         };
 
-        inputFront.addEventListener('blur', handleInlineSave);
-        inputBack.addEventListener('blur', handleInlineSave);
+        inputs.forEach(function (inp) {
+          inp.addEventListener('blur', handleInlineSave);
+        });
+
+        if (isMulti) row.appendChild(targetContainer);
 
         const actions = document.createElement('div');
         actions.className = 'manage-item-actions';
@@ -994,8 +1344,6 @@
         });
         actions.appendChild(delBtn);
 
-        row.appendChild(colFront);
-        row.appendChild(colBack);
         row.appendChild(actions);
         listEl.appendChild(row);
         return;
@@ -1113,27 +1461,24 @@
         row.appendChild(orderControls);
       }
 
-      const colFront = document.createElement('div');
-      colFront.className = 'manage-col';
-      const lblFront = document.createElement('div');
-      lblFront.className = 'manage-col-label';
-      lblFront.textContent = '앞면';
-      const txtFront = document.createElement('div');
-      txtFront.className = 'manage-col-text';
-      txtFront.textContent = card.front;
-      colFront.appendChild(lblFront);
-      colFront.appendChild(txtFront);
+      const targetContainer = isMulti ? document.createElement('div') : row;
+      if (isMulti) targetContainer.className = 'manage-sides-grid';
 
-      const colBack = document.createElement('div');
-      colBack.className = 'manage-col';
-      const lblBack = document.createElement('div');
-      lblBack.className = 'manage-col-label';
-      lblBack.textContent = '뒷면';
-      const txtBack = document.createElement('div');
-      txtBack.className = 'manage-col-text';
-      txtBack.textContent = card.back;
-      colBack.appendChild(lblBack);
-      colBack.appendChild(txtBack);
+      for (let sIdx = 0; sIdx < sideCount; sIdx++) {
+        const col = document.createElement('div');
+        col.className = 'manage-col';
+        const lbl = document.createElement('div');
+        lbl.className = 'manage-col-label';
+        lbl.textContent = isMulti ? ((sIdx + 1) + ' · ' + sideLabels[sIdx]) : sideLabels[sIdx];
+        const txt = document.createElement('div');
+        txt.className = 'manage-col-text';
+        txt.textContent = cardSides[sIdx];
+        col.appendChild(lbl);
+        col.appendChild(txt);
+        targetContainer.appendChild(col);
+      }
+
+      if (isMulti) row.appendChild(targetContainer);
 
       const actions = document.createElement('div');
       actions.className = 'manage-item-actions';
@@ -1179,8 +1524,6 @@
       actions.appendChild(editBtn);
       actions.appendChild(delBtn);
 
-      row.appendChild(colFront);
-      row.appendChild(colBack);
       row.appendChild(actions);
       listEl.appendChild(row);
     });
@@ -1292,15 +1635,56 @@
     return Storage.getCardById(deck, cardId);
   }
 
-  function flipCard() {
+  function jumpToFace(pos) {
     const deck = Storage.getActiveDeck(state);
-    if (!deck || currentTab !== 'study' || deck.session.order.length === 0 || deck.session.isCompleted) return;
+    const card = getCurrentCard(deck);
+    if (!deck || !card || currentTab !== 'study') return;
+    const activeSides = getActiveSideIndices(deck, card);
+    const safePos = Math.max(0, Math.min(activeSides.length - 1, pos));
+    if (deck.session.faceIndex === safePos && !deck.session.clozeRevealed) return;
     TTS.stop();
-    deck.session.isFlipped = !deck.session.isFlipped;
+    deck.session.faceIndex = safePos;
+    deck.session.isFlipped = safePos > 0;
+    deck.session.clozeRevealed = false;
     deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('flip');
+  }
+
+  function advanceCardFace() {
+    const deck = Storage.getActiveDeck(state);
+    const card = getCurrentCard(deck);
+    if (!deck || !card || currentTab !== 'study' || deck.session.order.length === 0 || deck.session.isCompleted) return;
+    TTS.stop();
+
+    const activeSides = getActiveSideIndices(deck, card);
+    const safeFaceIdx = Math.max(0, Math.min(activeSides.length - 1, Number(deck.session.faceIndex) || 0));
+    const actualSideIdx = activeSides[safeFaceIdx];
+    const clozeResult = getClozeForSide(deck, card, actualSideIdx);
+
+    // 1단계: 빈칸이 있고 아직 공개되지 않았다면 같은 면에서 단어만 공개
+    if (clozeResult && clozeResult.hasMatch && !deck.session.clozeRevealed) {
+      deck.session.clozeRevealed = true;
+      deck.updatedAt = Date.now();
+      persistState();
+      renderStudyView(deck);
+      return;
+    }
+
+    // 2단계: 다음 면으로 이동 (마지막 면이면 첫 면으로 순환)
+    const nextFaceIdx = (safeFaceIdx + 1) % activeSides.length;
+    deck.session.faceIndex = nextFaceIdx;
+    deck.session.isFlipped = nextFaceIdx > 0;
+    deck.session.clozeRevealed = false;
+    deck.updatedAt = Date.now();
+    persistState();
+    renderStudyView(deck);
+    triggerCardAnimation('flip');
+  }
+
+  function flipCard() {
+    advanceCardFace();
   }
 
   function goPrev() {
@@ -1309,6 +1693,8 @@
     if (deck.session.isCompleted) {
       TTS.stop();
       deck.session.isCompleted = false;
+      deck.session.faceIndex = 0;
+      deck.session.clozeRevealed = false;
       deck.session.isFlipped = false;
       deck.session.index = deck.session.order.length - 1;
       deck.updatedAt = Date.now();
@@ -1320,6 +1706,8 @@
     if (deck.session.index <= 0) return;
     TTS.stop();
     deck.session.index--;
+    deck.session.faceIndex = 0;
+    deck.session.clozeRevealed = false;
     deck.session.isFlipped = false;
     deck.updatedAt = Date.now();
     persistState();
@@ -1333,6 +1721,8 @@
     TTS.stop();
     if (deck.session.index >= deck.session.order.length - 1) {
       deck.session.isCompleted = true;
+      deck.session.faceIndex = 0;
+      deck.session.clozeRevealed = false;
       deck.session.isFlipped = false;
       deck.updatedAt = Date.now();
       persistState();
@@ -1340,6 +1730,8 @@
       return;
     }
     deck.session.index++;
+    deck.session.faceIndex = 0;
+    deck.session.clozeRevealed = false;
     deck.session.isFlipped = false;
     deck.updatedAt = Date.now();
     persistState();
@@ -1374,9 +1766,16 @@
     const card = getCurrentCard(deck);
     if (!card) return;
 
-    const showingBackData = deck.session.reverseMode ? !deck.session.isFlipped : deck.session.isFlipped;
-    const text = showingBackData ? card.back : card.front;
-    const lang = showingBackData ? state.settings.ttsLangBack : state.settings.ttsLangFront;
+    const activeSides = getActiveSideIndices(deck, card);
+    const safeFaceIdx = Math.max(0, Math.min(activeSides.length - 1, Number(deck.session.faceIndex) || 0));
+    const actualSideIdx = activeSides[safeFaceIdx];
+    const sides = getCardSides(deck, card);
+    const clozeResult = getClozeForSide(deck, card, actualSideIdx);
+    const lang = resolveTtsLangForSide(actualSideIdx);
+
+    const text = (clozeResult && clozeResult.hasMatch && !deck.session.clozeRevealed && Cloze)
+      ? Cloze.buildClozeTtsText(clozeResult, false, lang === 'auto' ? TTS.detectLang(sides[actualSideIdx]) : lang)
+      : (sides[actualSideIdx] || '');
 
     TTS.speak(text, {
       lang: lang,
@@ -1412,12 +1811,19 @@
     if (!deck) return;
     TTS.stop();
     deck.session.reverseMode = !deck.session.reverseMode;
+    deck.session.faceIndex = 0;
+    deck.session.clozeRevealed = false;
     deck.session.isFlipped = false;
     deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('flip');
-    showToast(deck.session.reverseMode ? '뒤→앞(역방향) 모드로 전환했습니다.' : '앞→뒤 모드로 전환했습니다.');
+    const sideCount = getDeckSideCount(deck);
+    if (sideCount >= 3) {
+      showToast(deck.session.reverseMode ? sideCount + '→1면(역방향) 모드로 전환했습니다.' : '1→' + sideCount + '면 모드로 전환했습니다.');
+    } else {
+      showToast(deck.session.reverseMode ? '뒤→앞(역방향) 모드로 전환했습니다.' : '앞→뒤 모드로 전환했습니다.');
+    }
   }
 
   function setFilterMode(mode, shouldShuffle) {
@@ -1434,7 +1840,64 @@
   /* =========================================================
      가져오기 (엑셀 붙여넣기 & TXT 업로드/다운로드)
      ========================================================= */
-  function openImportModal(defaultMode) {
+  function getActiveImportSchema() {
+    const isNew = dom['import-mode-select'].value === 'new-deck';
+    if (isNew) {
+      importSchemaDraft = importSchemaDraft || createSchemaDraftFromPreset('standard');
+      return importSchemaDraft;
+    }
+    const deck = Storage.getActiveDeck(state);
+    return createSchemaDraftFromDeck(deck);
+  }
+
+  function updateImportTextareaHeader() {
+    const schema = getActiveImportSchema();
+    const isNew = dom['import-mode-select'].value === 'new-deck';
+    const joinedTabs = schema.sideLabels.join(' [TAB] ');
+    const joinedCommas = schema.sideLabels.join(', ');
+
+    if (dom['import-textarea-label']) {
+      dom['import-textarea-label'].textContent = '엑셀 ' + schema.sideCount + '열 복사-붙여넣기';
+    }
+    if (dom['import-textarea-hint']) {
+      dom['import-textarea-hint'].textContent = '(' + joinedTabs + ' · 셀 내 줄바꿈 포함 가능)';
+    }
+    if (dom['import-textarea']) {
+      dom['import-textarea'].placeholder =
+        '엑셀에서 ' + schema.sideCount + '개 열(' + joinedCommas + ')을 드래그해 복사(Ctrl+C)한 뒤 여기에 붙여넣기(Ctrl+V) 하세요.';
+    }
+    if (dom['import-inline-col-select']) {
+      dom['import-inline-col-select'].classList.toggle('hidden', !isNew);
+      dom['import-inline-col-select'].value = String(schema.sideCount);
+    }
+  }
+
+  function handleImportSideCountChange(nextCount) {
+    const count = Math.max(Storage.MIN_SIDES, Math.min(Storage.MAX_SIDES, Math.floor(Number(nextCount) || 2)));
+    const prevLabels = importSchemaDraft && Array.isArray(importSchemaDraft.sideLabels) ? importSchemaDraft.sideLabels : [];
+    const isDefaultTwo = count === 2 && (
+      prevLabels.length === 0 ||
+      (prevLabels[0] === '앞면' && prevLabels[1] === '뒷면') ||
+      (prevLabels[0] === '1면' && prevLabels[1] === '2면') ||
+      importSchemaDraft.preset === 'standard' ||
+      importSchemaDraft.preset === 'vocab-4'
+    );
+    importSchemaDraft = isDefaultTwo
+      ? createSchemaDraftFromPreset('standard')
+      : createSchemaDraftFromPreset('custom', importSchemaDraft, count);
+    refreshImportSchemaUI();
+    updateImportPreview();
+  }
+
+  function refreshImportSchemaUI() {
+    renderSchemaEditorUI('import', importSchemaDraft, function () {
+      updateImportTextareaHeader();
+      updateImportPreview();
+    });
+    updateImportTextareaHeader();
+  }
+
+  function openImportModal(defaultMode, initialSchemaDraft) {
     const deck = Storage.getActiveDeck(state);
     const modeSelect = dom['import-mode-select'];
     const hasDeck = Boolean(deck);
@@ -1444,6 +1907,9 @@
 
     const chosenMode = (!hasDeck || defaultMode === 'new-deck') ? 'new-deck' : (defaultMode || 'append');
     modeSelect.value = chosenMode;
+    importSchemaDraft = initialSchemaDraft
+      ? Storage.sanitizeDeckSchema(initialSchemaDraft)
+      : createSchemaDraftFromPreset('standard');
     populateFolderSelect(dom['import-deck-folder'], deck ? deck.folderId : '');
     syncImportModeUI();
 
@@ -1461,18 +1927,39 @@
     const isNew = dom['import-mode-select'].value === 'new-deck';
     dom['import-deck-name-row'].classList.toggle('hidden', !isNew);
     dom['import-deck-folder-row'].classList.toggle('hidden', !isNew);
+    dom['import-schema-section'].classList.toggle('hidden', !isNew);
+
+    if (isNew) {
+      dom['import-existing-schema-info'].classList.add('hidden');
+      refreshImportSchemaUI();
+    } else {
+      const deck = Storage.getActiveDeck(state);
+      const schema = createSchemaDraftFromDeck(deck);
+      const clozeText = schema.clozeConfig.enabled
+        ? ' · 빈칸: ' + (schema.clozeConfig.sourceSide + 1) + '면 → ' + (schema.clozeConfig.targetSide + 1) + '면 ( )'
+        : '';
+      dom['import-existing-schema-info'].textContent =
+        '현재 덱 면 구성: ' + schema.sideCount + '면 (' + schema.sideLabels.join(' · ') + ')' + clozeText;
+      dom['import-existing-schema-info'].classList.remove('hidden');
+      updateImportTextareaHeader();
+    }
+    updateImportPreview();
   }
 
   function updateImportPreview() {
     const raw = dom['import-textarea'].value;
-    parsedImportResult = Parser.parseExcelTSV(raw);
+    const isNew = dom['import-mode-select'].value === 'new-deck';
+    const schema = getActiveImportSchema();
+    parsedImportResult = Parser.parseExcelTSV(raw, { sideCount: schema.sideCount });
 
     const previewBox = dom['import-preview-box'];
+    const detectBanner = dom['import-detect-banner'];
     const listEl = dom['import-preview-list'];
     const confirmBtn = dom['btn-import-confirm'];
 
     if (!raw.trim()) {
       previewBox.classList.add('hidden');
+      detectBanner.classList.add('hidden');
       confirmBtn.disabled = true;
       return;
     }
@@ -1482,12 +1969,57 @@
     dom['import-preview-count'].textContent = count + '장의 카드가 감지되었습니다.';
     confirmBtn.disabled = count === 0;
 
+    // 새 덱 만들기에서 열 수 불일치 시 원클릭 자동 맞춤 배너 표시
+    const detectedCols = parsedImportResult.detectedMaxColumns || 0;
+    if (isNew && detectedCols >= 2 && detectedCols <= Storage.MAX_SIDES && detectedCols !== schema.sideCount) {
+      detectBanner.innerHTML = '';
+      const msg = document.createElement('span');
+      msg.textContent = detectedCols + '열 데이터가 감지되었습니다. (현재 설정: ' + schema.sideCount + '면)';
+      detectBanner.appendChild(msg);
+
+      const actWrap = document.createElement('div');
+      actWrap.className = 'import-detect-actions';
+
+      if (detectedCols === 4) {
+        const vocabBtn = document.createElement('button');
+        vocabBtn.type = 'button';
+        vocabBtn.className = 'btn btn-primary btn-sm';
+        vocabBtn.textContent = '영단어 4면 프리셋 적용';
+        vocabBtn.addEventListener('click', function () {
+          importSchemaDraft = createSchemaDraftFromPreset('vocab-4');
+          refreshImportSchemaUI();
+          updateImportPreview();
+        });
+        actWrap.appendChild(vocabBtn);
+      }
+
+      const fitBtn = document.createElement('button');
+      fitBtn.type = 'button';
+      fitBtn.className = 'btn btn-secondary btn-sm';
+      fitBtn.textContent = detectedCols + '면으로 맞추기';
+      fitBtn.addEventListener('click', function () {
+        importSchemaDraft = createSchemaDraftFromPreset('custom', importSchemaDraft, detectedCols);
+        refreshImportSchemaUI();
+        updateImportPreview();
+      });
+      actWrap.appendChild(fitBtn);
+
+      detectBanner.appendChild(actWrap);
+      detectBanner.classList.remove('hidden');
+    } else {
+      detectBanner.classList.add('hidden');
+      detectBanner.innerHTML = '';
+    }
+
     const warns = [];
     if (parsedImportResult.skippedRows > 0) {
       warns.push('형식 불완전 ' + parsedImportResult.skippedRows + '행 제외');
     }
+    if (parsedImportResult.partialSideRows > 0) {
+      warns.push('일부 면 비어있음 ' + parsedImportResult.partialSideRows + '행');
+    }
     if (parsedImportResult.extraColumnRows > 0) {
-      warns.push('3열 이후 데이터 ' + parsedImportResult.extraColumnRows + '행 무시');
+      warns.push((schema.sideCount + 1) + '열 이후 데이터 ' + parsedImportResult.extraColumnRows + '행 무시');
     }
     if (warns.length > 0) {
       dom['import-preview-warn'].textContent = warns.join(' · ');
@@ -1497,20 +2029,38 @@
     }
 
     listEl.innerHTML = '';
+    const headRow = document.createElement('div');
+    headRow.className = 'preview-row is-head';
+    headRow.style.setProperty('--preview-cols', String(schema.sideCount));
+    for (let i = 0; i < schema.sideCount; i++) {
+      const hCell = document.createElement('div');
+      hCell.className = 'preview-cell';
+      hCell.textContent = (i + 1) + '면 · ' + schema.sideLabels[i];
+      headRow.appendChild(hCell);
+    }
+    listEl.appendChild(headRow);
+
     parsedImportResult.cards.slice(0, 3).forEach(function (card) {
       const row = document.createElement('div');
       row.className = 'preview-row';
+      row.style.setProperty('--preview-cols', String(schema.sideCount));
+      const sides = Array.isArray(card.sides) ? card.sides : [card.front, card.back];
 
-      const c1 = document.createElement('div');
-      c1.className = 'preview-cell';
-      c1.textContent = card.front;
+      for (let i = 0; i < schema.sideCount; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'preview-cell';
+        const cellText = sides[i] || '';
+        if (Cloze && schema.clozeConfig.enabled && i === schema.clozeConfig.targetSide && cellText) {
+          const clozeRes = Cloze.buildClozeSegments(cellText, sides[schema.clozeConfig.sourceSide] || '', {
+            matchInflections: true
+          });
+          renderCardContent(cell, cellText, clozeRes.hasMatch ? clozeRes : null, false);
+        } else {
+          cell.textContent = cellText;
+        }
+        row.appendChild(cell);
+      }
 
-      const c2 = document.createElement('div');
-      c2.className = 'preview-cell';
-      c2.textContent = card.back;
-
-      row.appendChild(c1);
-      row.appendChild(c2);
       listEl.appendChild(row);
     });
   }
@@ -1524,9 +2074,10 @@
     if (mode === 'new-deck') {
       const name = dom['import-deck-name'].value.trim() || '새 덱 ' + (state.decks.length + 1);
       const folderId = dom['import-deck-folder'].value || null;
-      Storage.createDeck(state, name, cards, folderId);
+      const schema = Storage.sanitizeDeckSchema(importSchemaDraft);
+      Storage.createDeck(state, name, cards, folderId, schema);
       currentTab = 'study';
-      showToast('"' + name + '" 덱에 ' + cards.length + '장을 가져왔습니다.');
+      showToast('"' + name + '" 덱(' + schema.sideCount + '면)에 ' + cards.length + '장을 가져왔습니다.');
     } else {
       const deck = Storage.getActiveDeck(state);
       if (!deck) return;
@@ -1547,7 +2098,19 @@
       const baseName = file.name.replace(/\.[^.]+$/, '');
 
       if (filePickerMode === 'quick-new-deck') {
-        const res = Parser.parseExcelTSV(text);
+        const detectedCols = Parser.detectMaxColumns(text);
+        if (detectedCols >= 3) {
+          const suggested = detectedCols === 4
+            ? createSchemaDraftFromPreset('vocab-4')
+            : createSchemaDraftFromPreset('custom', null, Math.min(Storage.MAX_SIDES, detectedCols));
+          openImportModal('new-deck', suggested);
+          dom['import-deck-name'].value = baseName;
+          dom['import-textarea'].value = text;
+          updateImportPreview();
+          showToast(detectedCols + '열 파일이 감지되었습니다. 면 구성과 빈칸 옵션을 확인 후 가져오세요.');
+          return;
+        }
+        const res = Parser.parseExcelTSV(text, { sideCount: 2 });
         if (res.cards.length === 0) {
           openImportModal('new-deck');
           dom['import-deck-name'].value = baseName;
@@ -1556,7 +2119,7 @@
           showToast('유효한 2열(탭 구분) 카드를 찾지 못해 내용을 미리보기로 열었습니다.');
           return;
         }
-        Storage.createDeck(state, baseName, res.cards);
+        Storage.createDeck(state, baseName, res.cards, null, Storage.DECK_PRESETS.standard);
         currentTab = 'study';
         persistState();
         closeSidebar();
@@ -1577,7 +2140,8 @@
     const deck = Storage.getActiveDeck(state);
     if (!deck || deck.cards.length === 0) return;
 
-    const tsv = Parser.serializeToTSV(deck.cards);
+    const sideCount = getDeckSideCount(deck);
+    const tsv = Parser.serializeToTSV(deck.cards, sideCount);
     const blob = new Blob(['\uFEFF' + tsv], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
 
@@ -1593,28 +2157,89 @@
   }
 
   /* =========================================================
-     개별 카드 편집 / 덱 이름 변경 모달
+     개별 카드 편집 / 덱 이름 · 면 구성 변경 모달
      ========================================================= */
+  function updateCardModalClozePreview(deck) {
+    const previewEl = dom['card-cloze-preview'];
+    if (!previewEl) return;
+    if (!Cloze || !deck || !deck.clozeConfig || !deck.clozeConfig.enabled) {
+      previewEl.classList.add('hidden');
+      previewEl.innerHTML = '';
+      return;
+    }
+    const cfg = deck.clozeConfig;
+    const inputs = dom['card-sides-container'].querySelectorAll('textarea[data-card-side-idx]');
+    const srcText = inputs[cfg.sourceSide] ? inputs[cfg.sourceSide].value : '';
+    const tgtText = inputs[cfg.targetSide] ? inputs[cfg.targetSide].value : '';
+    if (!srcText.trim() || !tgtText.trim()) {
+      previewEl.classList.add('hidden');
+      previewEl.innerHTML = '';
+      return;
+    }
+    const res = Cloze.buildClozeSegments(tgtText, srcText, { matchInflections: cfg.matchInflections !== false });
+    previewEl.innerHTML = '';
+    const lbl = document.createElement('div');
+    lbl.className = 'cloze-live-preview-label';
+    lbl.textContent = res.hasMatch
+      ? (cfg.targetSide + 1) + '면 빈칸 미리보기 (' + res.matchCount + '곳 마스킹)'
+      : (cfg.targetSide + 1) + '면 빈칸 미리보기 (일치하는 단어/굴절형 없음)';
+    const body = document.createElement('div');
+    renderCardContent(body, tgtText, res.hasMatch ? res : null, false);
+    previewEl.appendChild(lbl);
+    previewEl.appendChild(body);
+    previewEl.classList.remove('hidden');
+  }
+
   function openCardModal(cardId) {
     const deck = Storage.getActiveDeck(state);
     if (!deck) return;
 
     editingCardId = cardId || null;
+    const sideCount = getDeckSideCount(deck);
+    const sideLabels = getDeckSideLabels(deck);
+    let initialSides = new Array(sideCount).fill('');
+
     if (editingCardId) {
       const card = Storage.getCardById(deck, editingCardId);
       if (!card) return;
       dom['card-modal-title'].textContent = '카드 수정';
-      dom['card-front-input'].value = card.front;
-      dom['card-back-input'].value = card.back;
+      initialSides = getCardSides(deck, card);
     } else {
       dom['card-modal-title'].textContent = '새 카드 1장 추가';
-      dom['card-front-input'].value = '';
-      dom['card-back-input'].value = '';
     }
 
+    const container = dom['card-sides-container'];
+    container.innerHTML = '';
+    for (let i = 0; i < sideCount; i++) {
+      const row = document.createElement('div');
+      row.className = 'form-row';
+
+      const lbl = document.createElement('label');
+      lbl.className = 'field-label';
+      lbl.setAttribute('for', 'card-side-input-' + i);
+      lbl.textContent = (i + 1) + '면 · ' + sideLabels[i];
+
+      const ta = document.createElement('textarea');
+      ta.id = 'card-side-input-' + i;
+      ta.className = 'input';
+      ta.rows = sideCount >= 4 ? 2 : (i === 0 ? 3 : 4);
+      ta.setAttribute('data-card-side-idx', String(i));
+      ta.placeholder = sideLabels[i] + ' 내용을 입력하세요 (줄바꿈 가능)';
+      ta.value = initialSides[i] || '';
+      ta.addEventListener('input', function () {
+        updateCardModalClozePreview(deck);
+      });
+
+      row.appendChild(lbl);
+      row.appendChild(ta);
+      container.appendChild(row);
+    }
+
+    updateCardModalClozePreview(deck);
     openModal('card-modal');
     setTimeout(function () {
-      dom['card-front-input'].focus();
+      const firstInput = container.querySelector('textarea');
+      if (firstInput) firstInput.focus();
     }, 30);
   }
 
@@ -1622,19 +2247,22 @@
     const deck = Storage.getActiveDeck(state);
     if (!deck) return;
 
-    const front = dom['card-front-input'].value.trim();
-    const back = dom['card-back-input'].value.trim();
-    if (!front || !back) {
-      showToast('앞면과 뒷면을 모두 입력해 주세요.');
+    const inputs = dom['card-sides-container'].querySelectorAll('textarea[data-card-side-idx]');
+    const sides = Array.prototype.map.call(inputs, function (el) {
+      return el.value.trim();
+    });
+
+    if (!sides[0] || !sides.slice(1).some(Boolean)) {
+      showToast('1면과 나머지 면 중 최소 1곳은 입력해 주세요.');
       return;
     }
 
     clearUndoState();
     if (editingCardId) {
-      Storage.updateCard(deck, editingCardId, front, back);
+      Storage.updateCard(deck, editingCardId, sides);
       showToast('카드를 수정했습니다.');
     } else {
-      Storage.addSingleCard(deck, front, back);
+      Storage.addSingleCard(deck, sides);
       showToast('새 카드를 추가했습니다.');
     }
 
@@ -1643,12 +2271,18 @@
     renderAll();
   }
 
+  function refreshRenameSchemaUI() {
+    renderSchemaEditorUI('rename', renameSchemaDraft);
+  }
+
   function openRenameModal(deckId) {
     const deck = state.decks.find(function (d) { return d.id === deckId; });
     if (!deck) return;
     renamingDeckId = deckId;
+    renameSchemaDraft = createSchemaDraftFromDeck(deck);
     dom['deck-rename-input'].value = deck.name;
     populateFolderSelect(dom['deck-folder-select'], deck.folderId || '');
+    refreshRenameSchemaUI();
     openModal('deck-rename-modal');
     setTimeout(function () {
       dom['deck-rename-input'].focus();
@@ -1656,21 +2290,47 @@
     }, 30);
   }
 
+  function applyRenameSave(deck, newName, folderId, nextSchema) {
+    Storage.renameDeck(state, deck.id, newName);
+    Storage.setDeckFolder(state, deck.id, folderId);
+    Storage.updateDeckSchema(deck, nextSchema);
+    persistState();
+    closeModal('deck-rename-modal');
+    renderAll();
+    showToast('덱 설정을 저장했습니다.');
+  }
+
   function saveRenameModal() {
+    const deck = state.decks.find(function (d) { return d.id === renamingDeckId; });
+    if (!deck) return;
     const newName = dom['deck-rename-input'].value.trim();
     if (!newName) {
       showToast('덱 이름을 입력해 주세요.');
       return;
     }
     const folderId = dom['deck-folder-select'].value || null;
-    const renamed = Storage.renameDeck(state, renamingDeckId, newName);
-    const folderUpdated = Storage.setDeckFolder(state, renamingDeckId, folderId);
-    if (renamed || folderUpdated) {
-      persistState();
-      closeModal('deck-rename-modal');
-      renderAll();
-      showToast('덱 설정을 저장했습니다.');
+    const nextSchema = Storage.sanitizeDeckSchema(renameSchemaDraft);
+    const prevCount = getDeckSideCount(deck);
+
+    if (nextSchema.sideCount < prevCount) {
+      const willDropData = deck.cards.some(function (c) {
+        const sides = getCardSides(deck, c);
+        return sides.slice(nextSchema.sideCount).some(function (val) { return val.trim() !== ''; });
+      });
+      if (willDropData) {
+        openConfirmModal({
+          title: '면 수 축소 확인',
+          message: '면 수를 ' + prevCount + '면에서 ' + nextSchema.sideCount + '면으로 줄이면 잘린 면의 내용이 삭제됩니다. 계속할까요?',
+          confirmText: '줄이고 저장',
+          onConfirm: function () {
+            applyRenameSave(deck, newName, folderId, nextSchema);
+          }
+        });
+        return;
+      }
     }
+
+    applyRenameSave(deck, newName, folderId, nextSchema);
   }
 
   function openFolderModal(folderId) {
@@ -1757,20 +2417,21 @@
 
   function handleQuickAddCard() {
     const deck = Storage.getActiveDeck(state);
-    if (!deck) return;
-    const front = dom['quick-add-front'].value.trim();
-    const back = dom['quick-add-back'].value.trim();
-    if (!front || !back) {
-      showToast('앞면과 뒷면을 모두 입력해 주세요.');
+    if (!deck || !dom['quick-add-fields']) return;
+    const inputs = dom['quick-add-fields'].querySelectorAll('textarea[data-quick-side-idx]');
+    const sides = Array.prototype.map.call(inputs, function (el) {
+      return el.value.trim();
+    });
+    if (!sides[0] || !sides.slice(1).some(Boolean)) {
+      showToast('1면과 나머지 면 중 최소 1곳은 입력해 주세요.');
       return;
     }
     clearUndoState();
-    Storage.addSingleCard(deck, front, back);
-    dom['quick-add-front'].value = '';
-    dom['quick-add-back'].value = '';
+    Storage.addSingleCard(deck, sides);
     persistState();
     renderAll();
-    dom['quick-add-front'].focus();
+    const firstInput = dom['quick-add-fields'].querySelector('textarea');
+    if (firstInput) firstInput.focus();
     showToast('새 카드를 추가했습니다.');
   }
 
@@ -2164,12 +2825,13 @@
       ? '현재 카드부터 (' + (session.index + 1) + '번)'
       : '현재 카드부터';
 
-    dom['pres-front-label'].textContent = session.reverseMode
-      ? '첫 번째 면(뒷면·출제) 표시 시간 (초)'
-      : '앞면 표시 시간 (초)';
-    dom['pres-back-label'].textContent = session.reverseMode
-      ? '두 번째 면(앞면·정답) 표시 시간 (초)'
-      : '뒷면 표시 시간 (초)';
+    const sideCount = getDeckSideCount(deck);
+    dom['pres-front-label'].textContent = sideCount >= 3
+      ? '출제면 / 빈칸 표시 시간 (초)'
+      : (session.reverseMode ? '첫 번째 면(뒷면·출제) 표시 시간 (초)' : '앞면 표시 시간 (초)');
+    dom['pres-back-label'].textContent = sideCount >= 3
+      ? '정답 공개 / 나머지 면 표시 시간 (초)'
+      : (session.reverseMode ? '두 번째 면(앞면·정답) 표시 시간 (초)' : '뒷면 표시 시간 (초)');
 
     const saved = getPresentationSettings();
     dom['pres-front-sec'].value = String(saved.frontSec);
@@ -2288,6 +2950,23 @@
     return { deck: deck, card: card };
   }
 
+  function buildPresentationSteps(deck, card) {
+    if (!deck || !card) return [];
+    const activeSides = getActiveSideIndices(deck, card);
+    const steps = [];
+    for (let i = 0; i < activeSides.length; i++) {
+      const sideIdx = activeSides[i];
+      const clozeResult = getClozeForSide(deck, card, sideIdx);
+      if (clozeResult && clozeResult.hasMatch) {
+        steps.push({ sideIdx: sideIdx, clozeRevealed: false, isPrompt: true });
+        steps.push({ sideIdx: sideIdx, clozeRevealed: true, isPrompt: false });
+      } else {
+        steps.push({ sideIdx: sideIdx, clozeRevealed: false, isPrompt: i === 0 });
+      }
+    }
+    return steps;
+  }
+
   function updatePresentationControlsUI() {
     dom['presentation-overlay'].classList.toggle('is-manual', !presentation.autoAdvance);
 
@@ -2308,7 +2987,7 @@
       return;
     }
 
-    dom['btn-pres-prev'].disabled = presentation.index === 0 && presentation.phase === 0;
+    dom['btn-pres-prev'].disabled = presentation.index === 0 && presentation.stepIndex === 0;
     dom['btn-pres-next'].disabled = false;
 
     if (!presentation.autoAdvance) {
@@ -2326,12 +3005,16 @@
   function speakPresentationCurrentSide() {
     if (!presentation.active || presentation.isFinished || !TTS.isSupported()) return;
     const ref = getPresentationDeckAndCard();
-    if (!ref.card) return;
+    if (!ref.card || !ref.deck) return;
 
-    const isAnswerSide = presentation.phase === 1;
-    const showingBackData = presentation.reverseMode ? !isAnswerSide : isAnswerSide;
-    const text = showingBackData ? ref.card.back : ref.card.front;
-    const lang = showingBackData ? state.settings.ttsLangBack : state.settings.ttsLangFront;
+    const step = presentation.steps[presentation.stepIndex];
+    if (!step) return;
+    const sides = getCardSides(ref.deck, ref.card);
+    const clozeResult = getClozeForSide(ref.deck, ref.card, step.sideIdx);
+    const lang = resolveTtsLangForSide(step.sideIdx);
+    const text = (clozeResult && clozeResult.hasMatch && !step.clozeRevealed && Cloze)
+      ? Cloze.buildClozeTtsText(clozeResult, false, lang === 'auto' ? TTS.detectLang(sides[step.sideIdx]) : lang)
+      : (sides[step.sideIdx] || '');
 
     dom['btn-pres-tts'].classList.add('speaking');
     TTS.speak(text, {
@@ -2392,30 +3075,47 @@
       return;
     }
 
+    if (!Array.isArray(presentation.steps) || presentation.steps.length === 0) {
+      presentation.steps = buildPresentationSteps(ref.deck, ref.card);
+    }
+    const safeStepIdx = Math.max(0, Math.min(presentation.steps.length - 1, presentation.stepIndex));
+    presentation.stepIndex = safeStepIdx;
+    const step = presentation.steps[safeStepIdx];
+
     dom['pres-complete'].classList.add('hidden');
     dom['pres-card'].classList.remove('hidden');
     dom['btn-pres-bookmark'].disabled = false;
     dom['btn-pres-tts'].disabled = false;
 
-    const isAnswerSide = presentation.phase === 1;
-    const showingBackData = presentation.reverseMode ? !isAnswerSide : isAnswerSide;
-    const visibleText = showingBackData ? ref.card.back : ref.card.front;
+    const sideCount = getDeckSideCount(ref.deck);
+    const sideLabels = getDeckSideLabels(ref.deck);
+    const sides = getCardSides(ref.deck, ref.card);
+    const visibleText = sides[step.sideIdx] || '';
+    const clozeResult = getClozeForSide(ref.deck, ref.card, step.sideIdx);
+    const hasCloze = Boolean(clozeResult && clozeResult.hasMatch);
+    const isBackVisual = !step.isPrompt;
 
     dom['pres-progress-text'].textContent = (presentation.index + 1) + ' / ' + presentation.order.length;
-    dom['pres-face-badge'].textContent = (isAnswerSide ? 'A · ' : 'Q · ') + (showingBackData ? '뒷면' : '앞면');
-    dom['pres-face-badge'].className = 'face-badge ' + (isAnswerSide ? 'back' : 'front');
+    if (sideCount >= 3) {
+      const clozeTag = hasCloze ? (step.clozeRevealed ? ' · 정답 공개' : ' · 빈칸') : '';
+      dom['pres-face-badge'].textContent = (step.sideIdx + 1) + '/' + sideCount + ' · ' + sideLabels[step.sideIdx] + clozeTag;
+      dom['pres-watermark'].setAttribute('data-letter', String(step.sideIdx + 1));
+    } else {
+      dom['pres-face-badge'].textContent = (isBackVisual ? 'A · ' : 'Q · ') + sideLabels[step.sideIdx];
+      dom['pres-watermark'].setAttribute('data-letter', isBackVisual ? 'A' : 'Q');
+    }
+    dom['pres-face-badge'].className = 'face-badge ' + (isBackVisual ? 'back' : 'front');
     dom['pres-reverse-badge'].classList.toggle('hidden', !presentation.reverseMode);
-    dom['pres-watermark'].setAttribute('data-letter', isAnswerSide ? 'A' : 'Q');
 
-    dom['pres-card'].classList.toggle('is-back', isAnswerSide);
-    dom['presentation-overlay'].classList.toggle('is-back', isAnswerSide);
+    dom['pres-card'].classList.toggle('is-back', isBackVisual);
+    dom['presentation-overlay'].classList.toggle('is-back', isBackVisual);
 
     dom['btn-pres-bookmark'].textContent = ref.card.bookmarked ? '★' : '☆';
     dom['btn-pres-bookmark'].classList.toggle('bookmarked', ref.card.bookmarked);
 
     const typo = getTextTypography(visibleText);
     const textEl = dom['pres-card-text'];
-    textEl.textContent = visibleText;
+    renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed);
     textEl.className = 'card-text pres-card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
 
     dom['pres-card-body'].scrollTop = 0;
@@ -2425,7 +3125,7 @@
       triggerPresCardAnimation(animKind);
     }
 
-    const sec = isAnswerSide ? presentation.backSec : presentation.frontSec;
+    const sec = step.isPrompt ? presentation.frontSec : presentation.backSec;
     presentation.stepDurationMs = sec * 1000;
     presentation.remainingMs = presentation.stepDurationMs;
 
@@ -2471,7 +3171,9 @@
     presentation.order = deck.session.order.slice();
     presentation.reverseMode = Boolean(deck.session.reverseMode);
     presentation.index = startIndex;
-    presentation.phase = 0;
+    const firstCard = Storage.getCardById(deck, presentation.order[startIndex]);
+    presentation.steps = buildPresentationSteps(deck, firstCard);
+    presentation.stepIndex = 0;
     presentation.paused = false;
     presentation.isFinished = false;
     presentation.autoAdvance = nextSettings.autoAdvance;
@@ -2489,23 +3191,30 @@
 
   function nextPresentationStep() {
     if (!presentation.active || presentation.isFinished) return;
-
-    if (presentation.phase === 0) {
-      presentation.phase = 1;
-      renderPresentationStep('flip', true);
+    const ref = getPresentationDeckAndCard();
+    if (ref.deck && ref.card && presentation.stepIndex < presentation.steps.length - 1) {
+      const prevStep = presentation.steps[presentation.stepIndex];
+      presentation.stepIndex += 1;
+      const nextStep = presentation.steps[presentation.stepIndex];
+      const anim = prevStep && nextStep && prevStep.sideIdx === nextStep.sideIdx ? null : 'flip';
+      renderPresentationStep(anim, true);
       return;
     }
 
     if (presentation.index < presentation.order.length - 1) {
       presentation.index += 1;
-      presentation.phase = 0;
+      const nextRef = getPresentationDeckAndCard();
+      presentation.steps = buildPresentationSteps(nextRef.deck, nextRef.card);
+      presentation.stepIndex = 0;
       renderPresentationStep('reveal', true);
       return;
     }
 
     if (presentation.loop) {
       presentation.index = 0;
-      presentation.phase = 0;
+      const firstRef = getPresentationDeckAndCard();
+      presentation.steps = buildPresentationSteps(firstRef.deck, firstRef.card);
+      presentation.stepIndex = 0;
       renderPresentationStep('reveal', true);
       return;
     }
@@ -2520,20 +3229,27 @@
     if (presentation.isFinished) {
       presentation.isFinished = false;
       presentation.index = presentation.order.length - 1;
-      presentation.phase = 1;
+      const lastRef = getPresentationDeckAndCard();
+      presentation.steps = buildPresentationSteps(lastRef.deck, lastRef.card);
+      presentation.stepIndex = Math.max(0, presentation.steps.length - 1);
       renderPresentationStep('reveal', true);
       return;
     }
 
-    if (presentation.phase === 1) {
-      presentation.phase = 0;
-      renderPresentationStep('flip', true);
+    if (presentation.stepIndex > 0) {
+      const curStep = presentation.steps[presentation.stepIndex];
+      presentation.stepIndex -= 1;
+      const prevStep = presentation.steps[presentation.stepIndex];
+      const anim = curStep && prevStep && curStep.sideIdx === prevStep.sideIdx ? null : 'flip';
+      renderPresentationStep(anim, true);
       return;
     }
 
     if (presentation.index > 0) {
       presentation.index -= 1;
-      presentation.phase = 1;
+      const prevRef = getPresentationDeckAndCard();
+      presentation.steps = buildPresentationSteps(prevRef.deck, prevRef.card);
+      presentation.stepIndex = Math.max(0, presentation.steps.length - 1);
       renderPresentationStep('reveal', true);
     }
   }
@@ -2541,7 +3257,9 @@
   function restartPresentation() {
     if (!presentation.active || presentation.order.length === 0) return;
     presentation.index = 0;
-    presentation.phase = 0;
+    const firstRef = getPresentationDeckAndCard();
+    presentation.steps = buildPresentationSteps(firstRef.deck, firstRef.card);
+    presentation.stepIndex = 0;
     presentation.paused = false;
     presentation.isFinished = false;
     renderPresentationStep('reveal', true);
@@ -2588,7 +3306,8 @@
     persistState({ skipAutoSync: true });
 
     if (presentation.autoAdvance && !presentation.isFinished) {
-      const sec = presentation.phase === 1 ? presentation.backSec : presentation.frontSec;
+      const step = presentation.steps[presentation.stepIndex];
+      const sec = step && !step.isPrompt ? presentation.backSec : presentation.frontSec;
       presentation.stepDurationMs = sec * 1000;
       presentation.remainingMs = presentation.stepDurationMs;
       startPresentationTimer();
@@ -2960,7 +3679,10 @@
       manageMode = manageMode === 'quick-edit' ? 'browse' : 'quick-edit';
       const deck = Storage.getActiveDeck(state);
       if (deck) renderManageView(deck);
-      if (manageMode === 'quick-edit') dom['quick-add-front'].focus();
+      if (manageMode === 'quick-edit' && dom['quick-add-fields']) {
+        const firstInput = dom['quick-add-fields'].querySelector('textarea');
+        if (firstInput) firstInput.focus();
+      }
     });
     dom['btn-manage-select-mode'].addEventListener('click', function () {
       manageMode = manageMode === 'select' ? 'browse' : 'select';
@@ -2969,12 +3691,6 @@
       if (deck) renderManageView(deck);
     });
     dom['btn-quick-add-submit'].addEventListener('click', handleQuickAddCard);
-    dom['quick-add-back'].addEventListener('keydown', function (e) {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        handleQuickAddCard();
-      }
-    });
 
     // 일괄 작업 바
     dom['bulk-select-all'].addEventListener('change', function () {
@@ -3072,10 +3788,85 @@
       });
     });
 
-    // 가져오기 모달 & 파일 드롭존
+    // 가져오기 모달 스키마 & 파일 드롭존
     dom['import-mode-select'].addEventListener('change', syncImportModeUI);
     dom['import-textarea'].addEventListener('input', updateImportPreview);
     dom['btn-import-confirm'].addEventListener('click', confirmImport);
+    dom['import-preset-group'].querySelectorAll('[data-import-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const presetId = btn.getAttribute('data-import-preset');
+        importSchemaDraft = createSchemaDraftFromPreset(presetId, importSchemaDraft);
+        refreshImportSchemaUI();
+        updateImportPreview();
+      });
+    });
+    dom['import-side-count-select'].addEventListener('change', function () {
+      handleImportSideCountChange(dom['import-side-count-select'].value);
+    });
+    if (dom['import-inline-col-select']) {
+      dom['import-inline-col-select'].addEventListener('change', function () {
+        handleImportSideCountChange(dom['import-inline-col-select'].value);
+      });
+    }
+    dom['import-cloze-enabled'].addEventListener('change', function () {
+      if (!importSchemaDraft) return;
+      importSchemaDraft.clozeConfig.enabled = dom['import-cloze-enabled'].checked;
+      dom['import-cloze-selectors'].classList.toggle('hidden', !importSchemaDraft.clozeConfig.enabled);
+      updateImportPreview();
+    });
+    dom['import-cloze-source'].addEventListener('change', function () {
+      if (!importSchemaDraft) return;
+      importSchemaDraft.clozeConfig.sourceSide = Number(dom['import-cloze-source'].value) || 0;
+      if (importSchemaDraft.clozeConfig.sourceSide === importSchemaDraft.clozeConfig.targetSide) {
+        importSchemaDraft.clozeConfig.targetSide = importSchemaDraft.clozeConfig.sourceSide === 0 ? Math.min(2, importSchemaDraft.sideCount - 1) : 0;
+        dom['import-cloze-target'].value = String(importSchemaDraft.clozeConfig.targetSide);
+      }
+      updateImportPreview();
+    });
+    dom['import-cloze-target'].addEventListener('change', function () {
+      if (!importSchemaDraft) return;
+      importSchemaDraft.clozeConfig.targetSide = Number(dom['import-cloze-target'].value) || 0;
+      if (importSchemaDraft.clozeConfig.sourceSide === importSchemaDraft.clozeConfig.targetSide) {
+        importSchemaDraft.clozeConfig.sourceSide = importSchemaDraft.clozeConfig.targetSide === 0 ? 1 : 0;
+        dom['import-cloze-source'].value = String(importSchemaDraft.clozeConfig.sourceSide);
+      }
+      updateImportPreview();
+    });
+
+    // 덱 설정 모달 스키마 이벤트
+    dom['rename-preset-group'].querySelectorAll('[data-rename-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const presetId = btn.getAttribute('data-rename-preset');
+        renameSchemaDraft = createSchemaDraftFromPreset(presetId, renameSchemaDraft);
+        refreshRenameSchemaUI();
+      });
+    });
+    dom['rename-side-count-select'].addEventListener('change', function () {
+      const nextCount = Number(dom['rename-side-count-select'].value) || 2;
+      renameSchemaDraft = createSchemaDraftFromPreset('custom', renameSchemaDraft, nextCount);
+      refreshRenameSchemaUI();
+    });
+    dom['rename-cloze-enabled'].addEventListener('change', function () {
+      if (!renameSchemaDraft) return;
+      renameSchemaDraft.clozeConfig.enabled = dom['rename-cloze-enabled'].checked;
+      dom['rename-cloze-selectors'].classList.toggle('hidden', !renameSchemaDraft.clozeConfig.enabled);
+    });
+    dom['rename-cloze-source'].addEventListener('change', function () {
+      if (!renameSchemaDraft) return;
+      renameSchemaDraft.clozeConfig.sourceSide = Number(dom['rename-cloze-source'].value) || 0;
+      if (renameSchemaDraft.clozeConfig.sourceSide === renameSchemaDraft.clozeConfig.targetSide) {
+        renameSchemaDraft.clozeConfig.targetSide = renameSchemaDraft.clozeConfig.sourceSide === 0 ? Math.min(2, renameSchemaDraft.sideCount - 1) : 0;
+        dom['rename-cloze-target'].value = String(renameSchemaDraft.clozeConfig.targetSide);
+      }
+    });
+    dom['rename-cloze-target'].addEventListener('change', function () {
+      if (!renameSchemaDraft) return;
+      renameSchemaDraft.clozeConfig.targetSide = Number(dom['rename-cloze-target'].value) || 0;
+      if (renameSchemaDraft.clozeConfig.sourceSide === renameSchemaDraft.clozeConfig.targetSide) {
+        renameSchemaDraft.clozeConfig.sourceSide = renameSchemaDraft.clozeConfig.targetSide === 0 ? 1 : 0;
+        dom['rename-cloze-source'].value = String(renameSchemaDraft.clozeConfig.sourceSide);
+      }
+    });
     dom['btn-modal-pick-file'].addEventListener('click', function () {
       filePickerMode = 'import-modal';
       dom['hidden-file-input'].value = '';
@@ -3430,6 +4221,16 @@
       if (e.code === 'Space' || e.key === 'Enter') {
         e.preventDefault();
         flipCard();
+      } else if (/^[1-9]$/.test(e.key)) {
+        const targetPos = Number(e.key) - 1;
+        const activeCard = getCurrentCard(deck);
+        if (activeCard) {
+          const activeSides = getActiveSideIndices(deck, activeCard);
+          if (targetPos < activeSides.length) {
+            e.preventDefault();
+            jumpToFace(targetPos);
+          }
+        }
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();

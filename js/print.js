@@ -202,10 +202,41 @@
     return 'p-tier-xs';
   }
 
+  function getDeckSideInfo(deck) {
+    const sideCount = deck && Number.isFinite(Number(deck.sideCount)) && Number(deck.sideCount) >= 2
+      ? Math.max(2, Math.min(10, Math.floor(Number(deck.sideCount))))
+      : 2;
+    const defaults = sideCount === 2 ? ['앞면', '뒷면'] : [];
+    if (defaults.length === 0) {
+      for (let i = 0; i < sideCount; i++) defaults.push((i + 1) + '면');
+    }
+    const labels = new Array(sideCount);
+    for (let i = 0; i < sideCount; i++) {
+      const lbl = deck && Array.isArray(deck.sideLabels) && typeof deck.sideLabels[i] === 'string'
+        ? deck.sideLabels[i].trim()
+        : '';
+      labels[i] = lbl || defaults[i];
+    }
+    return { sideCount: sideCount, sideLabels: labels };
+  }
+
+  function getCardSides(card, sideCount) {
+    const count = Math.max(2, Math.min(10, Math.floor(Number(sideCount) || 2)));
+    const src = card && Array.isArray(card.sides)
+      ? card.sides
+      : [card ? (card.front || '') : '', card ? (card.back || '') : ''];
+    const out = new Array(count);
+    for (let i = 0; i < count; i++) {
+      out[i] = i < src.length && src[i] != null ? String(src[i]) : '';
+    }
+    return out;
+  }
+
   function buildPagesData(deck, settings) {
     const cfg = settings || {};
     const mode = normalizeMode(cfg.mode);
-    const columns = normalizeColumns(cfg.columns);
+    const sideInfo = getDeckSideInfo(deck);
+    const columns = (mode === 'sheet' && sideInfo.sideCount >= 3) ? 2 : normalizeColumns(cfg.columns);
     const density = normalizeDensity(cfg.density);
     const spec = getGridSpec(mode, columns, density);
     const items = filterCardsForPrint(deck, cfg.filter);
@@ -219,7 +250,12 @@
       pages = buildSheetPages(items, columns, spec.rows);
     }
 
-    return { items: items, spec: spec, pages: pages };
+    for (let i = 0; i < pages.length; i++) {
+      pages[i].sideCount = sideInfo.sideCount;
+      pages[i].sideLabels = sideInfo.sideLabels;
+    }
+
+    return { items: items, spec: spec, pages: pages, sideInfo: sideInfo };
   }
 
   function el(tag, className, text) {
@@ -229,60 +265,87 @@
     return node;
   }
 
-  function createMetaBar(cardNumber, isBack) {
+  function createMetaBar(cardNumber, isBack, labelOverride) {
     const meta = el('div', 'print-card-meta');
     const num = el('span', 'print-card-num', '#' + cardNumber);
     const tag = el(
       'span',
       'print-face-tag ' + (isBack ? 'back' : 'front'),
-      isBack ? 'A · 뒷면' : 'Q · 앞면'
+      labelOverride || (isBack ? 'A · 뒷면' : 'Q · 앞면')
     );
     meta.appendChild(num);
     meta.appendChild(tag);
     return meta;
   }
 
-  function createDuplexCardElement(slot, side, settings) {
+  function populateCardContent(body, card, isBack, sideInfo, settings) {
+    const sideCount = sideInfo && sideInfo.sideCount ? sideInfo.sideCount : 2;
+    const sideLabels = sideInfo && Array.isArray(sideInfo.sideLabels) ? sideInfo.sideLabels : ['앞면', '뒷면'];
+    const sides = getCardSides(card, sideCount);
+
+    if (sideCount >= 3 && isBack) {
+      const list = el('div', 'print-multi-back-list');
+      for (let i = 1; i < sideCount; i++) {
+        if (!sides[i].trim()) continue;
+        const item = el('div', 'print-multi-item');
+        item.appendChild(el('span', 'print-multi-label', sideLabels[i]));
+        item.appendChild(el('span', 'print-multi-val', sides[i]));
+        list.appendChild(item);
+      }
+      body.classList.add('is-multi-back');
+      body.appendChild(list);
+      return;
+    }
+
+    const text = isBack ? sides[1] : sides[0];
+    const tier = getPrintTextTier(text, settings.mode, settings.columns, settings.density);
+    const textEl = el('div', 'print-card-text ' + tier, text);
+    body.appendChild(textEl);
+  }
+
+  function createDuplexCardElement(slot, side, settings, sideInfo) {
     if (!slot) {
       return el('div', 'print-card print-card-duplex is-empty');
     }
     const isBack = side === 'back';
+    const isMulti = sideInfo && sideInfo.sideCount >= 3;
+    const labelOverride = isMulti
+      ? (isBack ? '2–' + sideInfo.sideCount + '면' : '1 · ' + sideInfo.sideLabels[0])
+      : '';
     const cardEl = el('div', 'print-card print-card-duplex ' + (isBack ? 'is-back' : 'is-front'));
     if (settings.showMeta) {
-      cardEl.appendChild(createMetaBar(slot.cardNumber, isBack));
+      cardEl.appendChild(createMetaBar(slot.cardNumber, isBack, labelOverride));
     }
 
     const body = el('div', 'print-card-body');
-    const text = isBack ? slot.card.back : slot.card.front;
-    const tier = getPrintTextTier(text, settings.mode, settings.columns, settings.density);
-    const textEl = el('div', 'print-card-text ' + tier, text);
-    body.appendChild(textEl);
+    populateCardContent(body, slot.card, isBack, sideInfo, settings);
     cardEl.appendChild(body);
     return cardEl;
   }
 
-  function createFoldingHalf(slot, isBack, settings) {
+  function createFoldingHalf(slot, isBack, settings, sideInfo) {
     const half = el('div', 'print-fold-half ' + (isBack ? 'is-back' : 'is-front'));
+    const isMulti = sideInfo && sideInfo.sideCount >= 3;
+    const labelOverride = isMulti
+      ? (isBack ? '2–' + sideInfo.sideCount + '면' : '1 · ' + sideInfo.sideLabels[0])
+      : '';
     if (settings.showMeta) {
-      half.appendChild(createMetaBar(slot.cardNumber, isBack));
+      half.appendChild(createMetaBar(slot.cardNumber, isBack, labelOverride));
     }
     const body = el('div', 'print-card-body');
-    const text = isBack ? slot.card.back : slot.card.front;
-    const tier = getPrintTextTier(text, settings.mode, settings.columns, settings.density);
-    const textEl = el('div', 'print-card-text ' + tier, text);
-    body.appendChild(textEl);
+    populateCardContent(body, slot.card, isBack, sideInfo, settings);
     half.appendChild(body);
     return half;
   }
 
-  function createFoldingCardElement(slot, foldAxis, settings) {
+  function createFoldingCardElement(slot, foldAxis, settings, sideInfo) {
     if (!slot) {
       return el('div', 'print-card print-card-folding is-empty');
     }
     const axisClass = foldAxis === 'horizontal' ? 'fold-horizontal' : 'fold-vertical';
     const cardEl = el('div', 'print-card print-card-folding ' + axisClass);
-    cardEl.appendChild(createFoldingHalf(slot, false, settings));
-    cardEl.appendChild(createFoldingHalf(slot, true, settings));
+    cardEl.appendChild(createFoldingHalf(slot, false, settings, sideInfo));
+    cardEl.appendChild(createFoldingHalf(slot, true, settings, sideInfo));
     return cardEl;
   }
 
@@ -310,6 +373,44 @@
   }
 
   function createSheetTableElement(page, settings) {
+    const sideCount = page.sideCount || 2;
+    const sideLabels = Array.isArray(page.sideLabels) ? page.sideLabels : ['앞면', '뒷면'];
+
+    if (sideCount >= 3) {
+      const table = el('table', 'print-sheet-table is-multi-side');
+      const thead = document.createElement('thead');
+      const headTr = document.createElement('tr');
+      if (settings.showMeta) {
+        headTr.appendChild(el('th', 'print-sheet-num-col', '#'));
+      }
+      for (let i = 0; i < sideCount; i++) {
+        headTr.appendChild(el('th', 'print-sheet-multi-col', sideLabels[i]));
+      }
+      thead.appendChild(headTr);
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      for (let r = 0; r < page.rows.length; r++) {
+        const slot = page.rows[r].left;
+        const tr = document.createElement('tr');
+        if (!slot) tr.className = 'is-empty-row';
+        if (settings.showMeta) {
+          tr.appendChild(el('td', 'print-sheet-num-col', slot ? String(slot.cardNumber) : ''));
+        }
+        const sides = slot ? getCardSides(slot.card, sideCount) : null;
+        for (let i = 0; i < sideCount; i++) {
+          const td = el('td', 'print-sheet-multi-col');
+          if (sides) {
+            td.appendChild(el('div', 'print-sheet-text', sides[i]));
+          }
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      return table;
+    }
+
     const table = el('table', 'print-sheet-table' + (page.groups === 2 ? ' is-two-up' : ''));
     const thead = document.createElement('thead');
     const headTr = document.createElement('tr');
@@ -385,11 +486,15 @@
       const grid = el('div', 'print-grid');
       grid.style.setProperty('--print-cols', String(page.cols));
       grid.style.setProperty('--print-rows', String(page.rows));
+      const sideInfo = {
+        sideCount: page.sideCount || 2,
+        sideLabels: Array.isArray(page.sideLabels) ? page.sideLabels : ['앞면', '뒷면']
+      };
       for (let i = 0; i < page.slots.length; i++) {
         if (page.side === 'folding') {
-          grid.appendChild(createFoldingCardElement(page.slots[i], page.foldAxis, settings));
+          grid.appendChild(createFoldingCardElement(page.slots[i], page.foldAxis, settings, sideInfo));
         } else {
-          grid.appendChild(createDuplexCardElement(page.slots[i], page.side, settings));
+          grid.appendChild(createDuplexCardElement(page.slots[i], page.side, settings, sideInfo));
         }
       }
       pageEl.appendChild(grid);

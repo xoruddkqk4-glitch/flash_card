@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/style.css">
   <script src="js/parser.js" defer></script>
   <script src="js/storage.js" defer></script>
+  <script src="js/cloze.js" defer></script>
   <script src="js/tts.js" defer></script>
   <script src="js/sync.js" defer></script>
   <script src="js/print.js" defer></script>
@@ -83,8 +84,8 @@
         <div class="empty-card">
           <h2>나만의 플래시카드 덱을 만들어 보세요</h2>
           <p class="empty-desc">
-            엑셀이나 구글 시트에서 <strong>앞면 · 뒷면 2열</strong>을 복사해 그대로 붙여넣거나,
-            <code>.txt</code> 파일을 업로드해 바로 학습할 수 있습니다.
+            엑셀이나 구글 시트에서 <strong>2면(앞·뒷면)부터 최대 10면</strong>까지 복사해 붙여넣거나,
+            <strong>영단어 4면 프리셋</strong>(단어 · 의미 · 예문 빈칸 · 해석)과 <code>.txt</code> 파일을 업로드해 바로 학습할 수 있습니다.
           </p>
 
           <div class="empty-cta">
@@ -212,6 +213,8 @@
               </div>
             </div>
 
+            <div id="card-face-steps" class="card-face-steps hidden" role="tablist" aria-label="카드 면 선택"></div>
+
             <div id="card-body" class="card-body">
               <div id="card-text" class="card-text tier-md"></div>
             </div>
@@ -248,7 +251,7 @@
       <section id="manage-view" class="manage-view hidden" aria-label="카드 관리">
         <div class="manage-toolbar">
           <div class="search-wrap">
-            <input id="manage-search" class="input" type="search" placeholder="앞면 또는 뒷면 내용 검색...">
+            <input id="manage-search" class="input" type="search" placeholder="카드 내용 검색...">
           </div>
           <div class="manage-actions">
             <button id="btn-manage-add-one" class="btn btn-secondary" type="button">+ 카드 1장 추가</button>
@@ -273,8 +276,7 @@
         </div>
 
         <div id="quick-add-row" class="quick-add-row hidden">
-          <textarea id="quick-add-front" class="input quick-edit-textarea" rows="2" placeholder="새 카드 앞면..."></textarea>
-          <textarea id="quick-add-back" class="input quick-edit-textarea" rows="2" placeholder="새 카드 뒷면... (Ctrl+Enter 추가)"></textarea>
+          <div id="quick-add-fields" class="quick-add-fields"></div>
           <button id="btn-quick-add-submit" class="btn btn-primary" type="button">+ 추가</button>
         </div>
 
@@ -337,23 +339,88 @@
           </select>
         </div>
 
+        <div id="import-schema-section" class="import-schema-box">
+          <div class="form-row">
+            <span class="field-label">카드 면 구성 프리셋</span>
+            <div id="import-preset-group" class="segmented-control import-preset-group" role="group" aria-label="카드 면 구성 프리셋">
+              <button class="segmented-btn active" type="button" data-import-preset="standard" aria-pressed="true">기본 2면</button>
+              <button class="segmented-btn" type="button" data-import-preset="vocab-4" aria-pressed="false">영단어 4면 프리셋</button>
+              <button class="segmented-btn" type="button" data-import-preset="custom" aria-pressed="false">직접 설정 (N면)</button>
+            </div>
+          </div>
+
+          <div class="import-schema-row">
+            <label class="field-label" for="import-side-count-select">면 수 / 엑셀 열 수 (2~10열)</label>
+            <select id="import-side-count-select" class="input import-side-count-select">
+              <option value="2">2면 (2열)</option>
+              <option value="3">3면 (3열)</option>
+              <option value="4">4면 (4열)</option>
+              <option value="5">5면 (5열)</option>
+              <option value="6">6면 (6열)</option>
+              <option value="7">7면 (7열)</option>
+              <option value="8">8면 (8열)</option>
+              <option value="9">9면 (9열)</option>
+              <option value="10">10면 (10열)</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <span class="field-label">면별 이름 <span class="field-hint">(원하는 이름으로 수정 가능)</span></span>
+            <div id="import-side-labels-grid" class="side-labels-grid"></div>
+          </div>
+
+          <div id="import-cloze-row" class="import-cloze-config hidden">
+            <label class="checkbox-row" for="import-cloze-enabled">
+              <input id="import-cloze-enabled" type="checkbox">
+              <span>예문에서 기준 단어(굴절형 포함)를 <code>( )</code> 빈칸으로 숨기기</span>
+            </label>
+            <div id="import-cloze-selectors" class="cloze-selectors hidden">
+              <label class="cloze-select-wrap" for="import-cloze-source">
+                <span>기준 단어 면</span>
+                <select id="import-cloze-source" class="input input-sm"></select>
+              </label>
+              <span class="cloze-arrow" aria-hidden="true">→</span>
+              <label class="cloze-select-wrap" for="import-cloze-target">
+                <span>빈칸 적용 면</span>
+                <select id="import-cloze-target" class="input input-sm"></select>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div id="import-existing-schema-info" class="import-existing-schema-info hidden"></div>
+
         <div id="txt-dropzone" class="dropzone">
           <div class="dropzone-text">
             <strong>.txt 파일</strong>을 여기에 끌어다 놓거나
             <button id="btn-modal-pick-file" class="link-btn" type="button">파일 선택</button>
           </div>
-          <span class="dropzone-sub">UTF-8 탭(TAB) 구분 텍스트 지원 · 셀 내 줄바꿈 보존</span>
+          <span class="dropzone-sub">UTF-8 탭(TAB) 구분 텍스트 지원 · N열 및 셀 내 줄바꿈 보존</span>
         </div>
 
         <div class="form-row">
-          <label class="field-label" for="import-textarea">
-            엑셀 2열 복사-붙여넣기
-            <span class="field-hint">(앞면 [TAB] 뒷면 · 셀 내 줄바꿈 포함 가능)</span>
-          </label>
+          <div class="import-textarea-header-row">
+            <label class="field-label" for="import-textarea">
+              <span id="import-textarea-label">엑셀 2열 복사-붙여넣기</span>
+              <span id="import-textarea-hint" class="field-hint">(앞면 [TAB] 뒷면 · 셀 내 줄바꿈 포함 가능)</span>
+            </label>
+            <select id="import-inline-col-select" class="input import-inline-col-select" aria-label="엑셀 붙여넣기 열 수 선택">
+              <option value="2">2열</option>
+              <option value="3">3열</option>
+              <option value="4">4열</option>
+              <option value="5">5열</option>
+              <option value="6">6열</option>
+              <option value="7">7열</option>
+              <option value="8">8열</option>
+              <option value="9">9열</option>
+              <option value="10">10열</option>
+            </select>
+          </div>
           <textarea id="import-textarea" class="input textarea-code" rows="8" placeholder="엑셀에서 2개 열(앞면, 뒷면)을 드래그해 복사(Ctrl+C)한 뒤 여기에 붙여넣기(Ctrl+V) 하세요."></textarea>
         </div>
 
         <div id="import-preview-box" class="import-preview hidden">
+          <div id="import-detect-banner" class="import-detect-banner hidden"></div>
           <div class="import-preview-header">
             <span id="import-preview-count" class="preview-count"></span>
             <span id="import-preview-warn" class="preview-warn hidden"></span>
@@ -377,14 +444,8 @@
         <button class="icon-btn" type="button" data-close-modal="card-modal" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
-        <div class="form-row">
-          <label class="field-label" for="card-front-input">앞면</label>
-          <textarea id="card-front-input" class="input" rows="4" placeholder="앞면 내용을 입력하세요 (줄바꿈 가능)"></textarea>
-        </div>
-        <div class="form-row">
-          <label class="field-label" for="card-back-input">뒷면</label>
-          <textarea id="card-back-input" class="input" rows="5" placeholder="뒷면 내용을 입력하세요 (줄바꿈 가능)"></textarea>
-        </div>
+        <div id="card-sides-container" class="card-sides-container"></div>
+        <div id="card-cloze-preview" class="cloze-live-preview hidden"></div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost" type="button" data-close-modal="card-modal">취소</button>
@@ -393,12 +454,12 @@
     </div>
   </div>
 
-  <!-- 모달 3: 덱 이름 · 폴더 설정 -->
+  <!-- 모달 3: 덱 이름 · 폴더 · 면 구성 설정 -->
   <div id="deck-rename-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
     <div class="modal-backdrop" data-close-modal="deck-rename-modal"></div>
-    <div class="modal-panel modal-sm">
+    <div class="modal-panel">
       <div class="modal-header">
-        <h2 id="rename-modal-title">덱 이름 · 폴더 설정</h2>
+        <h2 id="rename-modal-title">덱 이름 · 폴더 · 면 구성 설정</h2>
         <button class="icon-btn" type="button" data-close-modal="deck-rename-modal" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
@@ -411,6 +472,51 @@
           <select id="deck-folder-select" class="input">
             <option value="">미분류</option>
           </select>
+        </div>
+        <div class="import-schema-box">
+          <div class="form-row">
+            <span class="field-label">카드 면 구성 프리셋</span>
+            <div id="rename-preset-group" class="segmented-control import-preset-group" role="group" aria-label="덱 면 구성 프리셋">
+              <button class="segmented-btn" type="button" data-rename-preset="standard" aria-pressed="false">기본 2면</button>
+              <button class="segmented-btn" type="button" data-rename-preset="vocab-4" aria-pressed="false">영단어 4면 프리셋</button>
+              <button class="segmented-btn" type="button" data-rename-preset="custom" aria-pressed="false">직접 설정 (N면)</button>
+            </div>
+          </div>
+          <div class="import-schema-row">
+            <label class="field-label" for="rename-side-count-select">면 수 선택 (2~10면)</label>
+            <select id="rename-side-count-select" class="input import-side-count-select">
+              <option value="2">2면</option>
+              <option value="3">3면</option>
+              <option value="4">4면</option>
+              <option value="5">5면</option>
+              <option value="6">6면</option>
+              <option value="7">7면</option>
+              <option value="8">8면</option>
+              <option value="9">9면</option>
+              <option value="10">10면</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <span class="field-label">면별 이름</span>
+            <div id="rename-side-labels-grid" class="side-labels-grid"></div>
+          </div>
+          <div id="rename-cloze-row" class="import-cloze-config hidden">
+            <label class="checkbox-row" for="rename-cloze-enabled">
+              <input id="rename-cloze-enabled" type="checkbox">
+              <span>예문에서 기준 단어(굴절형 포함)를 <code>( )</code> 빈칸으로 숨기기</span>
+            </label>
+            <div id="rename-cloze-selectors" class="cloze-selectors hidden">
+              <label class="cloze-select-wrap" for="rename-cloze-source">
+                <span>기준 단어 면</span>
+                <select id="rename-cloze-source" class="input input-sm"></select>
+              </label>
+              <span class="cloze-arrow" aria-hidden="true">→</span>
+              <label class="cloze-select-wrap" for="rename-cloze-target">
+                <span>빈칸 적용 면</span>
+                <select id="rename-cloze-target" class="input input-sm"></select>
+              </label>
+            </div>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -474,7 +580,8 @@
       </div>
       <div class="modal-body">
         <div class="shortcut-list">
-          <div class="shortcut-item"><span>카드 뒤집기</span><kbd>Space</kbd> / <kbd>Enter</kbd></div>
+          <div class="shortcut-item"><span>다음 면 / 빈칸 정답 보기</span><kbd>Space</kbd> / <kbd>Enter</kbd></div>
+          <div class="shortcut-item"><span>원하는 면으로 바로 이동 <span class="shortcut-sub">(다중 면 카드)</span></span><span><kbd>1</kbd> ~ <kbd>9</kbd></span></div>
           <div class="shortcut-item"><span>이전 / 다음 카드 <span class="shortcut-sub">(마지막에서 완료)</span></span><kbd>←</kbd> / <kbd>→</kbd></div>
           <div class="shortcut-item"><span>알아요 체크/해제 <span class="shortcut-sub">(이동 안 함)</span></span><kbd>↑</kbd> / <kbd>O</kbd></div>
           <div class="shortcut-item"><span>몰라요 체크/해제 <span class="shortcut-sub">(이동 안 함)</span></span><kbd>↓</kbd> / <kbd>X</kbd></div>
