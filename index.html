@@ -72,6 +72,39 @@
           <h1 id="active-deck-title" class="deck-heading">플래시카드</h1>
         </div>
 
+        <div id="topbar-study-filters" class="topbar-study-filters hidden">
+          <div class="filter-group" role="group" aria-label="카드 필터">
+            <button class="pill-btn active" type="button" data-filter="all">
+              전체 <span id="count-all" class="pill-count">0</span>
+            </button>
+            <button class="pill-btn" type="button" data-filter="unknown">
+              오답만 <span id="count-unknown" class="pill-count">0</span>
+            </button>
+            <button class="pill-btn" type="button" data-filter="bookmarked">
+              북마크 <span id="count-bookmarked" class="pill-count">0</span>
+            </button>
+          </div>
+
+          <div class="study-set-bar" role="group" aria-label="단어 세트 나누기">
+            <div class="quiz-combo study-set-combo">
+              <select id="study-set-size" class="quiz-count-select" aria-label="세트별 단어 수">
+                <option value="0" selected>전체</option>
+                <option value="10">10개씩</option>
+                <option value="15">15개씩</option>
+                <option value="20">20개씩</option>
+                <option value="30">30개씩</option>
+                <option value="50">50개씩</option>
+                <option value="custom">직접 입력 (n개씩)</option>
+              </select>
+              <div id="study-set-custom-wrap" class="study-set-custom-wrap hidden">
+                <input id="study-set-custom-input" class="study-set-custom-input tabular-nums" type="number" min="1" max="1000" step="1" inputmode="numeric" placeholder="n" aria-label="직접 입력할 세트당 단어 수">
+                <span class="study-set-custom-unit">개씩</span>
+              </div>
+              <select id="study-set-index" class="study-set-index-select hidden" aria-label="학습할 세트 선택"></select>
+            </div>
+          </div>
+        </div>
+
         <div class="topbar-right">
           <div class="topbar-controls">
             <!-- 모드 탭 (덱이 있을 때 표시) -->
@@ -137,37 +170,6 @@
       <section id="study-view" class="study-view hidden" aria-label="학습 화면">
         <!-- 학습 도구 모음 -->
         <div class="study-toolbar">
-          <div class="filter-group" role="group" aria-label="카드 필터">
-            <button class="pill-btn active" type="button" data-filter="all">
-              전체 <span id="count-all" class="pill-count">0</span>
-            </button>
-            <button class="pill-btn" type="button" data-filter="unknown">
-              오답만 <span id="count-unknown" class="pill-count">0</span>
-            </button>
-            <button class="pill-btn" type="button" data-filter="bookmarked">
-              북마크 <span id="count-bookmarked" class="pill-count">0</span>
-            </button>
-          </div>
-
-          <div class="study-set-bar" role="group" aria-label="단어 세트 나누기">
-            <div class="quiz-combo study-set-combo">
-              <select id="study-set-size" class="quiz-count-select" aria-label="세트별 단어 수">
-                <option value="0" selected>전체</option>
-                <option value="10">10개씩</option>
-                <option value="15">15개씩</option>
-                <option value="20">20개씩</option>
-                <option value="30">30개씩</option>
-                <option value="50">50개씩</option>
-                <option value="custom">직접 입력 (n개씩)</option>
-              </select>
-              <div id="study-set-custom-wrap" class="study-set-custom-wrap hidden">
-                <input id="study-set-custom-input" class="study-set-custom-input tabular-nums" type="number" min="1" max="1000" step="1" inputmode="numeric" placeholder="n" aria-label="직접 입력할 세트당 단어 수">
-                <span class="study-set-custom-unit">개씩</span>
-              </div>
-              <select id="study-set-index" class="study-set-index-select hidden" aria-label="학습할 세트 선택"></select>
-            </div>
-          </div>
-
           <div class="quiz-launch-bar" role="group" aria-label="학습 퀴즈 모드">
             <div class="quiz-combo">
               <select id="quiz-count-meaning" class="quiz-count-select" aria-label="뜻 고르기 문항 수">

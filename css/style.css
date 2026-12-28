@@ -591,6 +591,16 @@ select:focus-visible {
   max-width: 320px;
 }
 
+.topbar-study-filters {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .topbar-right {
   display: flex;
   align-items: center;
@@ -2504,6 +2514,13 @@ kbd {
     order: 3;
     flex: 0 0 100%;
     justify-content: space-between;
+    gap: 6px;
+  }
+
+  .topbar-study-filters {
+    order: 4;
+    flex: 0 0 100%;
+    justify-content: flex-start;
     gap: 6px;
   }
 

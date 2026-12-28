@@ -101,7 +101,7 @@
       'app-shell', 'sidebar-backdrop', 'deck-sidebar', 'btn-collapse-sidebar', 'btn-expand-sidebar',
       'btn-close-sidebar', 'btn-open-sidebar',
       'btn-new-deck', 'btn-new-folder', 'deck-list', 'btn-sidebar-upload-txt', 'active-deck-title',
-      'view-tabs', 'tab-study', 'tab-manage', 'font-scale-control',
+      'view-tabs', 'tab-study', 'tab-manage', 'topbar-study-filters', 'font-scale-control',
       'btn-sync', 'btn-print', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
       'empty-state', 'btn-empty-paste', 'btn-empty-upload', 'btn-empty-sync',
       'study-view', 'count-all', 'count-unknown', 'count-bookmarked',
@@ -987,7 +987,7 @@
     dom['count-unknown'].textContent = String(counts.unknown);
     dom['count-bookmarked'].textContent = String(counts.bookmarked);
 
-    const filterBtns = dom['study-view'].querySelectorAll('[data-filter]');
+    const filterBtns = dom['topbar-study-filters'].querySelectorAll('[data-filter]');
     filterBtns.forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-filter') === session.filterMode);
     });
@@ -1651,6 +1651,7 @@
       dom['btn-print'].disabled = true;
       dom['active-deck-title'].textContent = '플래시카드';
       dom['view-tabs'].classList.add('hidden');
+      dom['topbar-study-filters'].classList.add('hidden');
       dom['empty-state'].classList.remove('hidden');
       dom['study-view'].classList.add('hidden');
       dom['manage-view'].classList.add('hidden');
@@ -1660,6 +1661,7 @@
     dom['btn-print'].disabled = deck.cards.length === 0;
     dom['active-deck-title'].textContent = deck.name;
     dom['view-tabs'].classList.remove('hidden');
+    dom['topbar-study-filters'].classList.toggle('hidden', currentTab !== 'study');
     dom['empty-state'].classList.add('hidden');
 
     dom['tab-study'].classList.toggle('active', currentTab === 'study');
@@ -4614,7 +4616,7 @@
     });
 
     // 학습 툴바 & 필터
-    dom['study-view'].querySelectorAll('[data-filter]').forEach(function (btn) {
+    dom['topbar-study-filters'].querySelectorAll('[data-filter]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         setFilterMode(btn.getAttribute('data-filter'), false);
       });
