@@ -241,6 +241,7 @@
   const VALID_QUIZ_COUNTS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
   const VALID_MATCH_PAIRS = { 6: true, 8: true, 10: true };
   const VALID_MATCH_GOALS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
+  const MAX_MATCH_HISTORY = 200;
 
   function createDefaultQuizSettings() {
     return {
@@ -250,7 +251,8 @@
       meaningFromSide: 0,
       meaningToSide: 1,
       matchPairs: 10,
-      matchGoalPairs: 10
+      matchGoalPairs: 10,
+      lastPlayerName: ''
     };
   }
 
@@ -274,6 +276,7 @@
     const matchPairs = VALID_MATCH_PAIRS[Number(src.matchPairs)] ? Number(src.matchPairs) : d.matchPairs;
     const rawGoal = Number(src.matchGoalPairs);
     const matchGoalPairs = Number.isFinite(rawGoal) && VALID_MATCH_GOALS[rawGoal] ? rawGoal : d.matchGoalPairs;
+    const lastPlayerName = typeof src.lastPlayerName === 'string' ? src.lastPlayerName.trim().slice(0, 40) : '';
 
     return {
       meaningCount: pickCount(src.meaningCount, d.meaningCount),
@@ -282,7 +285,8 @@
       meaningFromSide: fromSide,
       meaningToSide: toSide,
       matchPairs: matchPairs,
-      matchGoalPairs: matchGoalPairs
+      matchGoalPairs: matchGoalPairs,
+      lastPlayerName: lastPlayerName
     };
   }
 
@@ -351,12 +355,171 @@
     };
   }
 
+  function sanitizeMatchHistoryEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const rawTime = Number(raw.timeMs);
+    if (!Number.isFinite(rawTime) || rawTime <= 0) return null;
+    const timeMs = Math.max(100, Math.round(rawTime));
+    const pairs = Math.max(1, Math.floor(Number(raw.pairs) || 10));
+    const mistakes = Math.max(0, Math.floor(Number(raw.mistakes) || 0));
+    const rawPenalty = Number(raw.penaltyMs);
+    const penaltyMs = Number.isFinite(rawPenalty) && rawPenalty >= 0
+      ? Math.round(rawPenalty)
+      : mistakes * 1000;
+    const rawPlayedAt = Number(raw.playedAt);
+    const playedAt = Number.isFinite(rawPlayedAt) && rawPlayedAt > 0 ? Math.round(rawPlayedAt) : Date.now();
+
+    const playerName = (typeof raw.playerName === 'string' ? raw.playerName.trim().slice(0, 40) : '') || '익명';
+    const deckId = typeof raw.deckId === 'string' ? raw.deckId.trim() : '';
+    const deckName = typeof raw.deckName === 'string' ? raw.deckName.trim().slice(0, 80) : '';
+    const rawSetLabel = typeof raw.setLabel === 'string' ? raw.setLabel.trim().slice(0, 120) : '';
+    const setLabel = rawSetLabel || (deckName ? deckName + ' · 전체' : '세트 미지정');
+    const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('mrec');
+    const avgMsPerPair = Math.max(1, Math.round(timeMs / pairs));
+
+    return {
+      id: id,
+      playerName: playerName,
+      deckId: deckId,
+      deckName: deckName,
+      setLabel: setLabel,
+      pairs: pairs,
+      timeMs: timeMs,
+      avgMsPerPair: avgMsPerPair,
+      mistakes: mistakes,
+      penaltyMs: penaltyMs,
+      playedAt: playedAt
+    };
+  }
+
+  function sanitizeMatchHistory(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const entry = sanitizeMatchHistoryEntry(rawList[i]);
+      if (!entry || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      out.push(entry);
+    }
+    out.sort(function (a, b) {
+      return b.playedAt - a.playedAt;
+    });
+    return out.slice(0, MAX_MATCH_HISTORY);
+  }
+
+  function compareByTime(a, b) {
+    if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+    if (a.mistakes !== b.mistakes) return a.mistakes - b.mistakes;
+    return a.playedAt - b.playedAt;
+  }
+
+  function compareByAvgSpeed(a, b) {
+    if (a.avgMsPerPair !== b.avgMsPerPair) return a.avgMsPerPair - b.avgMsPerPair;
+    if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+    return a.playedAt - b.playedAt;
+  }
+
+  function getGlobalBestMatchRecord(state, pairs) {
+    const list = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    if (list.length === 0) return null;
+    const p = Number(pairs);
+    if (Number.isFinite(p) && p > 0) {
+      const targetPairs = Math.floor(p);
+      const filtered = list.filter(function (r) { return r && r.pairs === targetPairs; });
+      if (filtered.length === 0) return null;
+      return filtered.slice().sort(compareByTime)[0];
+    }
+    return list.slice().sort(compareByAvgSpeed)[0];
+  }
+
+  function evaluateMatchRank(state, pairs, timeMs, mistakes, playedAt) {
+    const list = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    const targetPairs = Math.max(1, Math.floor(Number(pairs) || 10));
+    const safeTime = Math.max(100, Math.round(Number(timeMs) || 0));
+    const safeMistakes = Math.max(0, Math.floor(Number(mistakes) || 0));
+    const safePlayedAt = Number.isFinite(Number(playedAt)) && Number(playedAt) > 0 ? Math.round(Number(playedAt)) : Date.now();
+
+    const samePairs = list
+      .filter(function (r) { return r && r.pairs === targetPairs; })
+      .sort(compareByTime);
+
+    const candidate = {
+      id: '__candidate__',
+      timeMs: safeTime,
+      mistakes: safeMistakes,
+      playedAt: safePlayedAt
+    };
+    const merged = samePairs.concat([candidate]).sort(compareByTime);
+    const rank = merged.findIndex(function (r) { return r.id === '__candidate__'; }) + 1;
+
+    return {
+      rank: rank,
+      isTop5: rank <= 5,
+      existingCount: samePairs.length,
+      prevBest: samePairs.length > 0 ? samePairs[0] : null,
+      fifthBest: samePairs.length >= 5 ? samePairs[4] : null
+    };
+  }
+
+  function addMatchHistoryRecord(state, rawEntry) {
+    if (!state || typeof state !== 'object') return null;
+    if (!Array.isArray(state.matchHistory)) state.matchHistory = [];
+
+    const src = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
+    const prevBest = getGlobalBestMatchRecord(state, src.pairs);
+    const entry = sanitizeMatchHistoryEntry(Object.assign({}, src, {
+      id: generateId('mrec'),
+      playedAt: src.playedAt || Date.now()
+    }));
+    if (!entry) return null;
+
+    state.matchHistory.unshift(entry);
+    if (state.matchHistory.length > MAX_MATCH_HISTORY) {
+      state.matchHistory = state.matchHistory.slice(0, MAX_MATCH_HISTORY);
+    }
+
+    if (state.settings && state.settings.quiz) {
+      state.settings.quiz.lastPlayerName = entry.playerName;
+    }
+
+    const samePairsSorted = state.matchHistory
+      .filter(function (r) { return r && r.pairs === entry.pairs; })
+      .sort(compareByTime);
+    const rankIdx = samePairsSorted.findIndex(function (r) { return r.id === entry.id; });
+    const rankForPairs = rankIdx >= 0 ? rankIdx + 1 : samePairsSorted.length;
+
+    return {
+      entry: entry,
+      isNewBestForPairs: !prevBest || entry.timeMs < prevBest.timeMs,
+      prevBestForPairsMs: prevBest ? prevBest.timeMs : null,
+      prevBestForPairsPlayer: prevBest ? prevBest.playerName : '',
+      rankForPairs: rankForPairs,
+      totalForPairs: samePairsSorted.length
+    };
+  }
+
+  function deleteMatchHistoryRecord(state, recordId) {
+    if (!state || !Array.isArray(state.matchHistory) || !recordId) return false;
+    const before = state.matchHistory.length;
+    state.matchHistory = state.matchHistory.filter(function (r) {
+      return r && r.id !== recordId;
+    });
+    return state.matchHistory.length !== before;
+  }
+
+  function clearMatchHistory(state) {
+    if (!state || typeof state !== 'object') return;
+    state.matchHistory = [];
+  }
+
   function createDefaultState() {
     return {
       version: 1,
       activeDeckId: null,
       folders: [],
       decks: [],
+      matchHistory: [],
       settings: {
         fontScale: 'large',
         theme: 'light',
@@ -549,11 +712,40 @@
       const rawSettings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
       const rate = Number(rawSettings.ttsRate);
 
+      let matchHistory;
+      if (Array.isArray(parsed.matchHistory)) {
+        matchHistory = sanitizeMatchHistory(parsed.matchHistory);
+      } else {
+        const migrated = [];
+        decks.forEach(function (deck) {
+          const hist = deck && deck.matchRecords && Array.isArray(deck.matchRecords.history)
+            ? deck.matchRecords.history
+            : [];
+          hist.forEach(function (entry) {
+            if (!entry || typeof entry !== 'object') return;
+            const mistakes = Math.max(0, Math.floor(Number(entry.mistakes) || 0));
+            migrated.push({
+              playerName: '기존 기록',
+              deckId: deck.id,
+              deckName: deck.name,
+              setLabel: deck.name + ' · 전체',
+              pairs: entry.pairs,
+              timeMs: entry.timeMs,
+              mistakes: mistakes,
+              penaltyMs: mistakes * 1000,
+              playedAt: entry.playedAt
+            });
+          });
+        });
+        matchHistory = sanitizeMatchHistory(migrated);
+      }
+
       return {
         version: 1,
         activeDeckId: activeDeckId,
         folders: folders,
         decks: decks,
+        matchHistory: matchHistory,
         settings: {
           fontScale: VALID_FONT_SCALES[rawSettings.fontScale] ? rawSettings.fontScale : 'large',
           theme: VALID_THEMES[rawSettings.theme] ? rawSettings.theme : 'light',
@@ -1315,6 +1507,14 @@
     createDefaultMatchRecords: createDefaultMatchRecords,
     sanitizeMatchRecords: sanitizeMatchRecords,
     recordMatchResult: recordMatchResult,
+    MAX_MATCH_HISTORY: MAX_MATCH_HISTORY,
+    sanitizeMatchHistoryEntry: sanitizeMatchHistoryEntry,
+    sanitizeMatchHistory: sanitizeMatchHistory,
+    getGlobalBestMatchRecord: getGlobalBestMatchRecord,
+    evaluateMatchRank: evaluateMatchRank,
+    addMatchHistoryRecord: addMatchHistoryRecord,
+    deleteMatchHistoryRecord: deleteMatchHistoryRecord,
+    clearMatchHistory: clearMatchHistory,
     loadState: loadState,
     saveState: saveState,
     getActiveDeck: getActiveDeck,

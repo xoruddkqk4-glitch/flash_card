@@ -188,7 +188,8 @@
       syncedAt: Date.now(),
       activeDeckId: state && typeof state.activeDeckId === 'string' ? state.activeDeckId : null,
       folders: Array.isArray(state && state.folders) ? state.folders : [],
-      decks: Array.isArray(state && state.decks) ? state.decks : []
+      decks: Array.isArray(state && state.decks) ? state.decks : [],
+      matchHistory: Array.isArray(state && state.matchHistory) ? state.matchHistory : []
     };
   }
 
@@ -218,13 +219,17 @@
       ? parsed.activeDeckId
       : (decks.length > 0 ? decks[0].id : null);
     const syncedAt = Number(parsed.syncedAt);
+    const matchHistory = typeof Storage.sanitizeMatchHistory === 'function'
+      ? Storage.sanitizeMatchHistory(parsed.matchHistory)
+      : [];
 
     return {
       version: 1,
       syncedAt: Number.isFinite(syncedAt) && syncedAt > 0 ? syncedAt : Date.now(),
       activeDeckId: activeDeckId,
       folders: folders,
-      decks: decks
+      decks: decks,
+      matchHistory: matchHistory
     };
   }
 
@@ -257,8 +262,14 @@
     if (!Array.isArray(localState.decks)) {
       localState.decks = [];
     }
+    const sanitizeHistory = typeof Storage.sanitizeMatchHistory === 'function'
+      ? Storage.sanitizeMatchHistory
+      : function (arr) { return Array.isArray(arr) ? arr.slice() : []; };
+    const remoteHistory = sanitizeHistory(remotePayload && remotePayload.matchHistory || []);
+    localState.matchHistory = sanitizeHistory(localState.matchHistory || []);
 
     if (mode === 'replace') {
+      localState.matchHistory = remoteHistory;
       localState.folders = remoteFolders;
       const folderSet = new Set(remoteFolders.map(function (f) { return f.id; }));
       localState.decks = remoteDecks.map(function (d) {
@@ -280,6 +291,7 @@
     }
 
     if (mode === 'append') {
+      localState.matchHistory = sanitizeHistory(localState.matchHistory.concat(remoteHistory));
       const existingNames = new Set(localState.decks.map(function (d) { return d.name; }));
       const localFolderSet = new Set(localState.folders.map(function (f) { return f.id; }));
       let firstAddedId = null;
@@ -309,6 +321,7 @@
     }
 
     // mode === 'merge'
+    localState.matchHistory = sanitizeHistory(localState.matchHistory.concat(remoteHistory));
     const folderMap = new Map();
     localState.folders.forEach(function (f, idx) {
       folderMap.set(f.id, idx);

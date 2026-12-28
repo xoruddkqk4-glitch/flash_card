@@ -66,6 +66,8 @@
     finished: false,
     fromSide: 0,
     toSide: 1,
+    setLabel: '',
+    pendingRecord: null,
     penaltyTimer: null
   };
   const presentation = {
@@ -92,7 +94,7 @@
   const MODAL_IDS = [
     'import-modal', 'card-modal', 'deck-rename-modal', 'folder-modal', 'transfer-modal',
     'tts-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal',
-    'print-modal'
+    'print-modal', 'match-history-modal'
   ];
 
   const dom = {};
@@ -180,9 +182,15 @@
       'quiz-res-breakdown', 'quiz-wrong-list',
       'btn-quiz-retry-wrong', 'btn-quiz-study-bookmarked', 'btn-quiz-mark-unknown', 'btn-quiz-restart', 'btn-quiz-done-exit',
       'match-stage', 'match-timer', 'match-penalty-pop', 'match-best-badge', 'match-matched-count',
-      'match-goal-select', 'match-from-side', 'match-to-side', 'btn-match-restart',
+      'match-goal-select', 'btn-match-history', 'match-history-count',
+      'match-from-side', 'match-to-side', 'btn-match-restart',
       'match-board', 'match-result-view', 'match-result-title', 'match-result-time', 'match-result-record-badge',
-      'match-result-meta', 'match-history-list', 'btn-match-play-again', 'btn-match-done-exit',
+      'match-result-meta', 'match-record-save-box', 'match-record-auto-meta', 'match-record-form',
+      'match-record-player-name', 'btn-match-save-record', 'match-record-saved-banner',
+      'match-result-history-title', 'btn-match-open-history', 'match-history-list',
+      'btn-match-play-again', 'btn-match-done-exit',
+      'match-history-modal', 'match-history-summary', 'match-history-filter-pairs',
+      'match-history-sort', 'match-history-search', 'match-history-table-wrap', 'btn-match-history-clear',
       'toast', 'toast-message', 'btn-toast-undo'
     ];
     ids.forEach(function (id) {
@@ -356,6 +364,7 @@
     }
     if (dom['btn-expand-sidebar']) {
       dom['btn-expand-sidebar'].setAttribute('aria-expanded', String(!collapsed));
+      dom['btn-expand-sidebar'].classList.toggle('hidden', !collapsed);
     }
   }
 
@@ -2473,6 +2482,65 @@
   }
 
   /* 짝 맞추기 게임 */
+  function formatDateTimeShort(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+      + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function formatPerPairSec(avgMs) {
+    return (Math.max(0, Number(avgMs) || 0) / 1000).toFixed(2) + '초/쌍';
+  }
+
+  function formatRankLabel(rank) {
+    if (rank === 1) return '🥇';
+    if (rank === 2) return '🥈';
+    if (rank === 3) return '🥉';
+    return String(rank);
+  }
+
+  function buildCurrentMatchSetLabel(deck, usedFallbackAll) {
+    if (!deck) return '';
+    if (usedFallbackAll) return deck.name + ' · 전체';
+    const parts = [deck.name];
+    const filterMode = deck.session && deck.session.filterMode ? deck.session.filterMode : 'all';
+    if (filterMode === 'unknown') parts.push('오답만');
+    else if (filterMode === 'bookmarked') parts.push('북마크');
+    const info = Storage.getSetInfo(deck);
+    if (info && info.setSize > 0 && info.totalFiltered > 0) {
+      parts.push('세트 ' + (info.setIndex + 1) + ' (' + (info.start + 1) + '–' + info.end + ')');
+    } else if (filterMode === 'all') {
+      parts.push('전체');
+    }
+    return parts.join(' · ');
+  }
+
+  function updateMatchBestAndHistoryBadge(goalPairs) {
+    const list = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    if (dom['match-history-count']) {
+      dom['match-history-count'].textContent = String(list.length);
+    }
+    if (dom['match-best-badge']) {
+      const best = Storage.getGlobalBestMatchRecord(state, goalPairs);
+      dom['match-best-badge'].textContent = best
+        ? '🏆 최고 ' + formatDurationSec(best.timeMs) + (best.playerName ? ' · ' + best.playerName : '')
+        : '🏆 최고 --';
+    }
+  }
+
+  function compareMatchByTime(a, b) {
+    if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+    if (a.mistakes !== b.mistakes) return a.mistakes - b.mistakes;
+    return a.playedAt - b.playedAt;
+  }
+
+  function compareMatchByAvg(a, b) {
+    if (a.avgMsPerPair !== b.avgMsPerPair) return a.avgMsPerPair - b.avgMsPerPair;
+    if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+    return a.playedAt - b.playedAt;
+  }
+
   function updateMatchTimerUI() {
     if (!dom['match-timer']) return;
     dom['match-timer'].textContent = formatDurationSec(matchGame.elapsedMs + matchGame.penaltyMs);
@@ -2570,6 +2638,7 @@
       dom['match-goal-select'].value = String(quizCfg.matchGoalPairs);
     }
 
+    const usedFallbackAll = rawPool.length < 2;
     const goalPairs = quizCfg.matchGoalPairs === 0 ? eligible.length : quizCfg.matchGoalPairs;
 
     matchGame.active = true;
@@ -2584,13 +2653,12 @@
     matchGame.finished = false;
     matchGame.fromSide = fromSide;
     matchGame.toSide = toSide;
+    matchGame.setLabel = buildCurrentMatchSetLabel(deck, usedFallbackAll);
+    matchGame.pendingRecord = null;
 
     dealNextMatchBoard(deck);
 
-    const recs = Storage.sanitizeMatchRecords(deck.matchRecords);
-    dom['match-best-badge'].textContent = recs.bestTimeMs
-      ? '🏆 최고 ' + formatDurationSec(recs.bestTimeMs)
-      : '🏆 최고 --';
+    updateMatchBestAndHistoryBadge(goalPairs);
     dom['match-penalty-pop'].classList.add('hidden');
     dom['match-result-view'].classList.add('hidden');
     dom['match-board'].classList.remove('hidden');
@@ -2667,56 +2735,408 @@
     }, 380);
   }
 
+  function renderMatchResultLeaderboard(pairs, highlightId) {
+    const histEl = dom['match-history-list'];
+    const titleEl = dom['match-result-history-title'];
+    if (!histEl) return;
+
+    const all = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    const samePairs = all
+      .filter(function (r) { return r && r.pairs === pairs; })
+      .sort(compareMatchByTime);
+
+    let sorted;
+    let useAvgLabel = false;
+    if (samePairs.length > 0) {
+      sorted = samePairs;
+      if (titleEl) titleEl.textContent = '전체 세트 ' + pairs + '쌍 비교 순위 (총 ' + samePairs.length + '건)';
+    } else {
+      sorted = all.slice().sort(compareMatchByAvg);
+      useAvgLabel = true;
+      if (titleEl) titleEl.textContent = sorted.length > 0
+        ? '전체 세트 비교 순위 (쌍당 속도 기준)'
+        : '전체 세트 비교 순위 (아직 저장된 기록 없음)';
+    }
+
+    histEl.innerHTML = '';
+    if (sorted.length === 0) {
+      histEl.classList.add('hidden');
+      return;
+    }
+
+    const displayItems = [];
+    for (let i = 0; i < Math.min(5, sorted.length); i++) {
+      displayItems.push({ entry: sorted[i], rank: i + 1 });
+    }
+    if (highlightId) {
+      const idx = sorted.findIndex(function (r) { return r.id === highlightId; });
+      if (idx >= 5) {
+        displayItems.push({ entry: sorted[idx], rank: idx + 1 });
+      }
+    }
+
+    displayItems.forEach(function (item) {
+      const h = item.entry;
+      const row = document.createElement('div');
+      row.className = 'match-history-row' + (highlightId && h.id === highlightId ? ' is-current-record' : '');
+
+      const rankEl = document.createElement('span');
+      rankEl.className = 'match-history-row-rank';
+      rankEl.textContent = formatRankLabel(item.rank);
+
+      const playerEl = document.createElement('span');
+      playerEl.className = 'match-history-row-player';
+      playerEl.textContent = h.playerName;
+      playerEl.title = h.playerName;
+
+      const setEl = document.createElement('span');
+      setEl.className = 'match-history-row-set';
+      setEl.textContent = useAvgLabel ? (h.setLabel + ' (' + h.pairs + '쌍)') : h.setLabel;
+      setEl.title = setEl.textContent;
+
+      const dateEl = document.createElement('span');
+      dateEl.className = 'match-history-row-date';
+      dateEl.textContent = formatDateTimeShort(h.playedAt);
+
+      const timeEl = document.createElement('span');
+      timeEl.className = 'match-history-row-time';
+      timeEl.textContent = formatDurationSec(h.timeMs);
+
+      const avgEl = document.createElement('span');
+      avgEl.className = 'match-history-row-avg';
+      avgEl.textContent = formatPerPairSec(h.avgMsPerPair);
+
+      row.appendChild(rankEl);
+      row.appendChild(playerEl);
+      row.appendChild(setEl);
+      row.appendChild(dateEl);
+      row.appendChild(timeEl);
+      row.appendChild(avgEl);
+      histEl.appendChild(row);
+    });
+    histEl.classList.remove('hidden');
+  }
+
+  function savePendingMatchRecord() {
+    if (!matchGame.pendingRecord || !matchGame.pendingRecord.qualifiesTop5 || matchGame.pendingRecord.saved) return;
+    const input = dom['match-record-player-name'];
+    const name = input ? input.value.trim() : '';
+    if (!name) {
+      showToast('사용자 이름을 입력해 주세요.');
+      if (input) input.focus();
+      return;
+    }
+
+    const res = Storage.addMatchHistoryRecord(state, Object.assign({}, matchGame.pendingRecord, {
+      playerName: name
+    }));
+    if (!res) return;
+
+    persistState();
+    matchGame.pendingRecord.saved = true;
+    matchGame.pendingRecord.savedEntryId = res.entry.id;
+
+    if (dom['match-record-form']) dom['match-record-form'].classList.add('hidden');
+    if (dom['match-record-saved-banner']) {
+      dom['match-record-saved-banner'].textContent =
+        '✓ ' + res.entry.playerName + ' 님의 기록 저장 완료 ('
+        + res.entry.pairs + '쌍 전체 ' + res.rankForPairs + '위 / ' + res.totalForPairs + '건 · '
+        + res.entry.setLabel + ' · ' + formatDateTimeShort(res.entry.playedAt) + ')';
+      dom['match-record-saved-banner'].classList.remove('hidden');
+    }
+
+    updateMatchBestAndHistoryBadge(res.entry.pairs);
+    renderMatchResultLeaderboard(res.entry.pairs, res.entry.id);
+    if (dom['btn-match-play-again']) dom['btn-match-play-again'].focus();
+  }
+
+  function populateMatchHistoryPairsFilter(selectedValue) {
+    const sel = dom['match-history-filter-pairs'];
+    if (!sel) return;
+    const base = [5, 10, 15, 20, 30];
+    const set = new Set(base);
+    const list = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    list.forEach(function (r) {
+      if (r && r.pairs > 0) set.add(r.pairs);
+    });
+    const sorted = Array.from(set).sort(function (a, b) { return a - b; });
+    sel.innerHTML = '';
+
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = '전체 쌍 (세트·쌍수 무관)';
+    sel.appendChild(allOpt);
+
+    sorted.forEach(function (p) {
+      const opt = document.createElement('option');
+      opt.value = String(p);
+      opt.textContent = p + '쌍';
+      sel.appendChild(opt);
+    });
+
+    sel.value = selectedValue != null && sel.querySelector('option[value="' + selectedValue + '"]')
+      ? String(selectedValue)
+      : 'all';
+  }
+
+  function renderMatchHistoryModal() {
+    const summaryEl = dom['match-history-summary'];
+    const wrapEl = dom['match-history-table-wrap'];
+    const clearBtn = dom['btn-match-history-clear'];
+    if (!wrapEl) return;
+
+    const all = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    const pairsVal = dom['match-history-filter-pairs'] ? dom['match-history-filter-pairs'].value : 'all';
+    const sortVal = dom['match-history-sort'] ? dom['match-history-sort'].value : 'avg-asc';
+    const query = dom['match-history-search'] ? dom['match-history-search'].value.trim().toLowerCase() : '';
+
+    let filtered = all.filter(function (r) {
+      if (!r) return false;
+      if (pairsVal !== 'all' && r.pairs !== Number(pairsVal)) return false;
+      if (query) {
+        const hay = (r.playerName + ' ' + r.setLabel + ' ' + r.deckName).toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    });
+
+    if (sortVal === 'time-asc') filtered = filtered.slice().sort(compareMatchByTime);
+    else if (sortVal === 'recent') filtered = filtered.slice().sort(function (a, b) { return b.playedAt - a.playedAt; });
+    else filtered = filtered.slice().sort(compareMatchByAvg);
+
+    if (clearBtn) clearBtn.disabled = all.length === 0;
+
+    if (summaryEl) {
+      summaryEl.innerHTML = '';
+      const bestTime = filtered.length > 0 ? filtered.slice().sort(compareMatchByTime)[0] : null;
+      const bestAvg = filtered.length > 0 ? filtered.slice().sort(compareMatchByAvg)[0] : null;
+      const cards = [
+        {
+          label: '표시 기록 수',
+          value: filtered.length + '건',
+          sub: '전체 누적 ' + all.length + '건'
+        },
+        {
+          label: '최고 시간 기록',
+          value: bestTime ? formatDurationSec(bestTime.timeMs) : '--',
+          sub: bestTime ? (bestTime.playerName + ' · ' + bestTime.pairs + '쌍 · ' + bestTime.setLabel) : '기록 없음'
+        },
+        {
+          label: '최고 쌍당 속도',
+          value: bestAvg ? formatPerPairSec(bestAvg.avgMsPerPair) : '--',
+          sub: bestAvg ? (bestAvg.playerName + ' · ' + bestAvg.setLabel) : '기록 없음'
+        }
+      ];
+      cards.forEach(function (c) {
+        const box = document.createElement('div');
+        box.className = 'match-summary-card';
+        const l = document.createElement('span');
+        l.className = 'match-summary-label';
+        l.textContent = c.label;
+        const v = document.createElement('span');
+        v.className = 'match-summary-value tabular-nums';
+        v.textContent = c.value;
+        const s = document.createElement('span');
+        s.className = 'match-summary-sub';
+        s.textContent = c.sub;
+        s.title = c.sub;
+        box.appendChild(l);
+        box.appendChild(v);
+        box.appendChild(s);
+        summaryEl.appendChild(box);
+      });
+    }
+
+    wrapEl.innerHTML = '';
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'match-history-empty';
+      empty.textContent = all.length === 0
+        ? '아직 저장된 Record History가 없습니다. 짝 맞추기에서 상위 5위 안에 들면 이름을 입력해 기록을 남길 수 있습니다.'
+        : '검색·필터 조건에 맞는 기록이 없습니다.';
+      wrapEl.appendChild(empty);
+      return;
+    }
+
+    const table = document.createElement('table');
+    table.className = 'match-history-table';
+    const thead = document.createElement('thead');
+    const hRow = document.createElement('tr');
+    ['순위', '이름', '기록', '쌍당 속도', '쌍', '세트명', '일시', ''].forEach(function (txt) {
+      const th = document.createElement('th');
+      th.textContent = txt;
+      hRow.appendChild(th);
+    });
+    thead.appendChild(hRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    filtered.forEach(function (r, idx) {
+      const tr = document.createElement('tr');
+
+      const tdRank = document.createElement('td');
+      const rankSpan = document.createElement('span');
+      rankSpan.className = 'match-rank-medal';
+      rankSpan.textContent = sortVal === 'recent' ? String(idx + 1) : formatRankLabel(idx + 1);
+      tdRank.appendChild(rankSpan);
+
+      const tdName = document.createElement('td');
+      tdName.textContent = r.playerName;
+      tdName.style.fontWeight = '700';
+
+      const tdTime = document.createElement('td');
+      tdTime.className = 'cell-time';
+      tdTime.textContent = formatDurationSec(r.timeMs);
+
+      const tdAvg = document.createElement('td');
+      tdAvg.textContent = formatPerPairSec(r.avgMsPerPair);
+
+      const tdPairs = document.createElement('td');
+      tdPairs.textContent = r.pairs + '쌍';
+
+      const tdSet = document.createElement('td');
+      tdSet.className = 'cell-set';
+      tdSet.textContent = r.setLabel;
+      tdSet.title = r.setLabel;
+
+      const tdDate = document.createElement('td');
+      tdDate.className = 'cell-date';
+      tdDate.textContent = formatDateTimeShort(r.playedAt);
+
+      const tdDel = document.createElement('td');
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'match-history-del-btn';
+      delBtn.textContent = '✕';
+      delBtn.title = '이 기록 삭제';
+      delBtn.setAttribute('aria-label', r.playerName + ' 기록 삭제');
+      delBtn.addEventListener('click', function () {
+        Storage.deleteMatchHistoryRecord(state, r.id);
+        persistState();
+        populateMatchHistoryPairsFilter(dom['match-history-filter-pairs'] ? dom['match-history-filter-pairs'].value : 'all');
+        renderMatchHistoryModal();
+        updateMatchBestAndHistoryBadge(matchGame.goalPairs);
+        if (matchGame.finished) {
+          const curId = matchGame.pendingRecord && matchGame.pendingRecord.saved ? matchGame.pendingRecord.savedEntryId : null;
+          renderMatchResultLeaderboard(matchGame.goalPairs, curId);
+        }
+        showToast('기록을 삭제했습니다.');
+      });
+      tdDel.appendChild(delBtn);
+
+      tr.appendChild(tdRank);
+      tr.appendChild(tdName);
+      tr.appendChild(tdTime);
+      tr.appendChild(tdAvg);
+      tr.appendChild(tdPairs);
+      tr.appendChild(tdSet);
+      tr.appendChild(tdDate);
+      tr.appendChild(tdDel);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrapEl.appendChild(table);
+  }
+
+  function openMatchHistoryModal(initialPairsFilter) {
+    const all = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    const targetNum = Number(initialPairsFilter);
+    const hasMatch = Number.isFinite(targetNum) && targetNum > 0 && all.some(function (r) { return r && r.pairs === targetNum; });
+    const selectedPairs = hasMatch ? String(targetNum) : 'all';
+    populateMatchHistoryPairsFilter(selectedPairs);
+    if (dom['match-history-sort']) {
+      dom['match-history-sort'].value = hasMatch ? 'time-asc' : 'avg-asc';
+    }
+    if (dom['match-history-search']) {
+      dom['match-history-search'].value = '';
+    }
+    renderMatchHistoryModal();
+    openModal('match-history-modal');
+  }
+
   function finishMatchGame() {
     matchGame.finished = true;
     stopMatchTimer();
     const deck = Storage.getActiveDeck(state);
     const totalMs = Math.round(matchGame.elapsedMs + matchGame.penaltyMs);
+    const playedAt = Date.now();
+    const pairs = Math.max(1, matchGame.goalPairs);
+    const avgMsPerPair = Math.round(totalMs / pairs);
     updateMatchTimerUI();
 
-    const rec = deck ? Storage.recordMatchResult(deck, totalMs, matchGame.goalPairs, matchGame.mistakes) : null;
-    if (deck) persistState();
+    if (deck) {
+      Storage.recordMatchResult(deck, totalMs, pairs, matchGame.mistakes);
+      persistState();
+    }
+
+    const rankEval = Storage.evaluateMatchRank(state, pairs, totalMs, matchGame.mistakes, playedAt);
+    const setLabel = matchGame.setLabel || (deck ? deck.name + ' · 전체' : '세트 미지정');
+    matchGame.pendingRecord = {
+      deckId: deck ? deck.id : '',
+      deckName: deck ? deck.name : '',
+      setLabel: setLabel,
+      pairs: pairs,
+      timeMs: totalMs,
+      avgMsPerPair: avgMsPerPair,
+      mistakes: matchGame.mistakes,
+      penaltyMs: matchGame.penaltyMs,
+      playedAt: playedAt,
+      qualifiesTop5: rankEval.isTop5,
+      saved: false,
+      savedEntryId: null
+    };
 
     dom['match-board'].classList.add('hidden');
     dom['match-result-view'].classList.remove('hidden');
     dom['match-result-time'].textContent = formatDurationSec(totalMs);
 
     const badge = dom['match-result-record-badge'];
-    if (rec && rec.isNewBest) {
-      badge.textContent = rec.prevBestMs === null
-        ? '🏆 첫 기록 달성!'
-        : '🏆 신기록 달성! ' + formatDurationSec(Math.abs(rec.diffMs)) + ' 단축';
+    if (!rankEval.prevBest) {
+      badge.textContent = '🏆 ' + pairs + '쌍 전체 첫 기록 (1위)! 이름을 입력해 Record History에 등록하세요';
       badge.classList.remove('hidden');
-      dom['match-best-badge'].textContent = '🏆 최고 ' + formatDurationSec(rec.bestTimeMs);
-    } else if (rec && rec.prevBestMs !== null) {
-      badge.textContent = '최고 기록(' + formatDurationSec(rec.prevBestMs) + ')까지 +' + formatDurationSec(rec.diffMs);
+    } else if (totalMs < rankEval.prevBest.timeMs) {
+      badge.textContent = '🏆 전체 1위 신기록! ' + formatDurationSec(rankEval.prevBest.timeMs - totalMs)
+        + ' 단축 (이전 최고: ' + rankEval.prevBest.playerName + ' · ' + formatDurationSec(rankEval.prevBest.timeMs) + ')';
+      badge.classList.remove('hidden');
+    } else if (rankEval.isTop5) {
+      badge.textContent = '🎉 ' + pairs + '쌍 전체 ' + rankEval.rank + '위 (상위 5위 진입)! 이름을 입력해 Record History에 등록하세요';
       badge.classList.remove('hidden');
     } else {
-      badge.classList.add('hidden');
+      badge.textContent = '현재 ' + pairs + '쌍 전체 ' + rankEval.rank + '위 · 상위 5위 진입까지 '
+        + formatDurationSec(Math.max(0, totalMs - rankEval.fifthBest.timeMs))
+        + ' 단축 필요 (5위: ' + formatDurationSec(rankEval.fifthBest.timeMs) + ')';
+      badge.classList.remove('hidden');
     }
 
     dom['match-result-meta'].textContent =
-      matchGame.goalPairs + '쌍 완료 · 실수 ' + matchGame.mistakes + '회'
+      pairs + '쌍 완료 · 쌍당 ' + formatPerPairSec(avgMsPerPair) + ' · 실수 ' + matchGame.mistakes + '회'
       + (matchGame.penaltyMs > 0 ? ' (페널티 +' + formatDurationSec(matchGame.penaltyMs) + ')' : '');
 
-    const histEl = dom['match-history-list'];
-    histEl.innerHTML = '';
-    if (rec && Array.isArray(rec.history) && rec.history.length > 0) {
-      rec.history.slice(0, 5).forEach(function (h, i) {
-        const row = document.createElement('div');
-        row.className = 'match-history-row';
-        const left = document.createElement('span');
-        left.textContent = (i === 0 ? '이번 기록 · ' : (i + 1) + '회 전 · ') + h.pairs + '쌍 (실수 ' + h.mistakes + ')';
-        const right = document.createElement('strong');
-        right.textContent = formatDurationSec(h.timeMs);
-        row.appendChild(left);
-        row.appendChild(right);
-        histEl.appendChild(row);
-      });
-      histEl.classList.remove('hidden');
-    } else {
-      histEl.classList.add('hidden');
+    if (dom['match-record-save-box']) {
+      dom['match-record-save-box'].classList.toggle('hidden', !rankEval.isTop5);
     }
+
+    if (rankEval.isTop5) {
+      if (dom['match-record-auto-meta']) {
+        dom['match-record-auto-meta'].textContent =
+          '상위 ' + rankEval.rank + '위 달성 · 세트명: ' + setLabel + ' · 일시: ' + formatDateTimeShort(playedAt) + ' (자동 기록)';
+      }
+      if (dom['match-record-form']) dom['match-record-form'].classList.remove('hidden');
+      if (dom['match-record-saved-banner']) dom['match-record-saved-banner'].classList.add('hidden');
+      if (dom['match-record-player-name']) {
+        const lastPlayer = state && state.settings && state.settings.quiz ? (state.settings.quiz.lastPlayerName || '') : '';
+        dom['match-record-player-name'].value = lastPlayer;
+        setTimeout(function () {
+          if (dom['match-record-player-name'] && matchGame.finished && matchGame.pendingRecord && matchGame.pendingRecord.qualifiesTop5 && !matchGame.pendingRecord.saved) {
+            dom['match-record-player-name'].focus();
+            dom['match-record-player-name'].select();
+          }
+        }, 0);
+      }
+    }
+
+    updateMatchBestAndHistoryBadge(pairs);
+    renderMatchResultLeaderboard(pairs, null);
   }
 
   /* =========================================================
@@ -4602,6 +5022,60 @@
     dom['btn-match-done-exit'].addEventListener('click', exitActivity);
     dom['btn-match-restart'].addEventListener('click', startMatchMode);
     dom['btn-match-play-again'].addEventListener('click', startMatchMode);
+    if (dom['btn-match-history']) {
+      dom['btn-match-history'].addEventListener('click', function () {
+        openMatchHistoryModal(matchGame.active ? matchGame.goalPairs : 'all');
+      });
+    }
+    if (dom['match-best-badge']) {
+      dom['match-best-badge'].addEventListener('click', function () {
+        openMatchHistoryModal(matchGame.active ? matchGame.goalPairs : 'all');
+      });
+    }
+    if (dom['btn-match-open-history']) {
+      dom['btn-match-open-history'].addEventListener('click', function () {
+        openMatchHistoryModal(matchGame.goalPairs);
+      });
+    }
+    if (dom['btn-match-save-record']) {
+      dom['btn-match-save-record'].addEventListener('click', savePendingMatchRecord);
+    }
+    if (dom['match-record-player-name']) {
+      dom['match-record-player-name'].addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          savePendingMatchRecord();
+        }
+      });
+    }
+    if (dom['match-history-filter-pairs']) {
+      dom['match-history-filter-pairs'].addEventListener('change', renderMatchHistoryModal);
+    }
+    if (dom['match-history-sort']) {
+      dom['match-history-sort'].addEventListener('change', renderMatchHistoryModal);
+    }
+    if (dom['match-history-search']) {
+      dom['match-history-search'].addEventListener('input', renderMatchHistoryModal);
+    }
+    if (dom['btn-match-history-clear']) {
+      dom['btn-match-history-clear'].addEventListener('click', function () {
+        openConfirmModal(
+          '짝 맞추기 Record History를 모두 삭제할까요?',
+          '모든 세트의 짝 맞추기 기록이 삭제되며 복구할 수 없습니다.',
+          '전체 삭제',
+          function () {
+            Storage.clearMatchHistory(state);
+            persistState();
+            populateMatchHistoryPairsFilter('all');
+            renderMatchHistoryModal();
+            updateMatchBestAndHistoryBadge(matchGame.goalPairs);
+            if (matchGame.finished) renderMatchResultLeaderboard(matchGame.goalPairs, null);
+            showToast('Record History를 초기화했습니다.');
+          },
+          true
+        );
+      });
+    }
     if (dom['match-goal-select']) {
       dom['match-goal-select'].addEventListener('change', function () {
         state.settings.quiz.matchGoalPairs = Number(dom['match-goal-select'].value);
