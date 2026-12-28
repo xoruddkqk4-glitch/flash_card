@@ -895,6 +895,48 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.filter-pill-combo {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.filter-pill-combo .pill-btn {
+  border: none;
+  border-radius: 0;
+  padding-right: 10px;
+}
+
+.pill-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 36px;
+  padding: 0 9px 0 8px;
+  border: none;
+  border-left: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.pill-reset-btn:hover:not(:disabled) {
+  background: var(--color-unknown-bg);
+  color: var(--color-unknown);
+}
+
+.pill-reset-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
 .tool-btn {
   display: inline-flex;
   align-items: center;
@@ -2568,6 +2610,23 @@ kbd {
     padding: 6px 8px;
     font-size: 0.82rem;
     white-space: nowrap;
+  }
+
+  .filter-group .filter-pill-combo {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-group .filter-pill-combo .pill-btn {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 4px;
+  }
+
+  .filter-group .pill-reset-btn {
+    min-width: 32px;
+    min-height: 44px;
+    padding: 0 7px;
   }
 
   .study-toggles {

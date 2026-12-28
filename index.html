@@ -77,12 +77,18 @@
             <button class="pill-btn active" type="button" data-filter="all">
               전체 <span id="count-all" class="pill-count">0</span>
             </button>
-            <button class="pill-btn" type="button" data-filter="unknown">
-              오답만 <span id="count-unknown" class="pill-count">0</span>
-            </button>
-            <button class="pill-btn" type="button" data-filter="bookmarked">
-              북마크 <span id="count-bookmarked" class="pill-count">0</span>
-            </button>
+            <div class="filter-pill-combo">
+              <button class="pill-btn" type="button" data-filter="unknown">
+                오답만 <span id="count-unknown" class="pill-count">0</span>
+              </button>
+              <button id="btn-reset-unknown" class="pill-reset-btn" type="button" title="오답만(몰라요) 기록 리셋" aria-label="오답만 기록 리셋">↺</button>
+            </div>
+            <div class="filter-pill-combo">
+              <button class="pill-btn" type="button" data-filter="bookmarked">
+                북마크 <span id="count-bookmarked" class="pill-count">0</span>
+              </button>
+              <button id="btn-reset-bookmarked" class="pill-reset-btn" type="button" title="북마크 모두 해제" aria-label="북마크 리셋">↺</button>
+            </div>
           </div>
 
           <div class="study-set-bar" role="group" aria-label="단어 세트 나누기">

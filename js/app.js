@@ -112,6 +112,7 @@
       'btn-sync', 'btn-print', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
       'empty-state', 'btn-empty-paste', 'btn-empty-upload', 'btn-empty-sync',
       'study-view', 'count-all', 'count-unknown', 'count-bookmarked',
+      'btn-reset-unknown', 'btn-reset-bookmarked',
       'btn-shuffle', 'label-shuffle', 'btn-reverse', 'label-reverse', 'btn-study-add-card', 'btn-presentation',
       'progress-fill', 'progress-text', 'stat-known', 'stat-unknown',
       'filter-empty-state', 'filter-empty-message', 'btn-reset-filter', 'btn-empty-deck-add',
@@ -1001,6 +1002,8 @@
     dom['count-all'].textContent = String(counts.total);
     dom['count-unknown'].textContent = String(counts.unknown);
     dom['count-bookmarked'].textContent = String(counts.bookmarked);
+    if (dom['btn-reset-unknown']) dom['btn-reset-unknown'].disabled = counts.unknown === 0;
+    if (dom['btn-reset-bookmarked']) dom['btn-reset-bookmarked'].disabled = counts.bookmarked === 0;
 
     const filterBtns = dom['topbar-study-filters'].querySelectorAll('[data-filter]');
     filterBtns.forEach(function (btn) {
@@ -1980,6 +1983,64 @@
     renderStudyView(deck);
   }
 
+  function resetUnknownCards() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck) return;
+    const unknownCount = deck.cards.filter(function (c) { return c.status === 'unknown'; }).length;
+    if (unknownCount === 0) return;
+    openConfirmModal({
+      title: '오답만 리셋',
+      message: '현재 덱의 오답(몰라요) 카드 ' + unknownCount + '장의 체크를 초기화할까요?',
+      confirmText: '리셋',
+      onConfirm: function () {
+        const snap = Storage.createUndoSnapshot(state);
+        deck.cards.forEach(function (c) {
+          if (c.status === 'unknown') c.status = 'unseen';
+        });
+        if (deck.session.filterMode === 'unknown') {
+          deck.session.filterMode = 'all';
+          deck.session.setIndex = 0;
+          Storage.rebuildSessionOrder(deck, { shuffle: Boolean(deck.session.isShuffled) });
+        } else {
+          Storage.rebuildSessionOrder(deck, { preserveOrder: true });
+        }
+        deck.updatedAt = Date.now();
+        persistState();
+        renderAll();
+        showToast('오답 ' + unknownCount + '건을 리셋했습니다.', { undoSnapshot: snap });
+      }
+    });
+  }
+
+  function resetBookmarkedCards() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck) return;
+    const bookmarkedCount = deck.cards.filter(function (c) { return c.bookmarked === true; }).length;
+    if (bookmarkedCount === 0) return;
+    openConfirmModal({
+      title: '북마크 리셋',
+      message: '현재 덱의 북마크 ' + bookmarkedCount + '건을 모두 해제할까요?',
+      confirmText: '리셋',
+      onConfirm: function () {
+        const snap = Storage.createUndoSnapshot(state);
+        deck.cards.forEach(function (c) {
+          if (c.bookmarked) c.bookmarked = false;
+        });
+        if (deck.session.filterMode === 'bookmarked') {
+          deck.session.filterMode = 'all';
+          deck.session.setIndex = 0;
+          Storage.rebuildSessionOrder(deck, { shuffle: Boolean(deck.session.isShuffled) });
+        } else {
+          Storage.rebuildSessionOrder(deck, { preserveOrder: true });
+        }
+        deck.updatedAt = Date.now();
+        persistState();
+        renderAll();
+        showToast('북마크 ' + bookmarkedCount + '건을 리셋했습니다.', { undoSnapshot: snap });
+      }
+    });
+  }
+
   function applyStudySetSize(deck, nextSize) {
     if (!deck) return;
     deck.session.setSize = Storage.sanitizeSetSize(nextSize);
@@ -2326,6 +2387,7 @@
           persistState();
           const counts = Storage.getDeckCounts(deck);
           dom['count-bookmarked'].textContent = String(counts.bookmarked);
+          if (dom['btn-reset-bookmarked']) dom['btn-reset-bookmarked'].disabled = counts.bookmarked === 0;
         } else if (bmRes.alreadyBookmarked) {
           bookmarkNotice = '★ 이미 북마크됨';
         }
@@ -5059,11 +5121,11 @@
     }
     if (dom['btn-match-history-clear']) {
       dom['btn-match-history-clear'].addEventListener('click', function () {
-        openConfirmModal(
-          '짝 맞추기 Record History를 모두 삭제할까요?',
-          '모든 세트의 짝 맞추기 기록이 삭제되며 복구할 수 없습니다.',
-          '전체 삭제',
-          function () {
+        openConfirmModal({
+          title: '짝 맞추기 Record History 전체 삭제',
+          message: '모든 세트의 짝 맞추기 기록이 삭제되며 복구할 수 없습니다.',
+          confirmText: '전체 삭제',
+          onConfirm: function () {
             Storage.clearMatchHistory(state);
             persistState();
             populateMatchHistoryPairsFilter('all');
@@ -5071,9 +5133,8 @@
             updateMatchBestAndHistoryBadge(matchGame.goalPairs);
             if (matchGame.finished) renderMatchResultLeaderboard(matchGame.goalPairs, null);
             showToast('Record History를 초기화했습니다.');
-          },
-          true
-        );
+          }
+        });
       });
     }
     if (dom['match-goal-select']) {
@@ -5141,6 +5202,12 @@
         setFilterMode(btn.getAttribute('data-filter'), false);
       });
     });
+    if (dom['btn-reset-unknown']) {
+      dom['btn-reset-unknown'].addEventListener('click', resetUnknownCards);
+    }
+    if (dom['btn-reset-bookmarked']) {
+      dom['btn-reset-bookmarked'].addEventListener('click', resetBookmarkedCards);
+    }
 
     dom['btn-shuffle'].addEventListener('click', toggleShuffle);
     dom['btn-reverse'].addEventListener('click', toggleReverse);
