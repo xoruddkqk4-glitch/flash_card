@@ -19,6 +19,7 @@
   - 선택된 세트 안의 단어들로 일반 카드 학습과 4종 능동 학습 모드가 모두 연동 진행되며(객관식 오답 보기는 전체 덱에서 확보), `deck.session.setSize`·`deck.session.setIndex`로 `localStorage` 및 GitHub Gist에 자동 영속화
 - **큰 글씨 자동 최적화 & 꽉 찬 대형 카드 뷰**:
   - 학습 화면 최대 너비를 1.5배(`1350px`)로 확대하고 카드 높이 상한을 해제해 뷰포트 가용 영역을 꽉 채우며, 텍스트 길이와 줄 수에 따라 5단계 글씨 크기를 자동 조정(`보통 / 크게 / 아주 크게` 배율 연동)
+  - PC(`901px` 이상)에서 좌측 덱 패널을 가로 아코디언 방식으로 접고 펼칠 수 있어(토글 버튼 및 단축키 `[`), 접힘 시 오른쪽 학습·관리 패널을 전체 너비(`max-width: none`)로 확장 (`localStorage` 자동 저장, 모바일 드로어 유지)
 - **전체화면 프리젠테이션 모드 (`▶ 프리젠테이션` / `P`)**:
   - 현재 필터(`전체`/`오답만`/`북마크`)·순서(정순/셔플)·방향(`앞→뒤`/`뒤→앞`)을 이어받아 카드 순서대로 앞면→뒷면을 전체화면으로 자동 또는 수동 재생
   - 앞면·뒷면 표시 시간 분리 설정(`0.5초` 단위 + 빠른 프리셋), 자동 전환 끄기(수동 넘김), 처음부터/현재 카드부터 시작, 자동 음성 읽기(TTS, 설정 시간 우선 전환), 무한 반복 옵션 및 `localStorage` 설정 자동 저장
@@ -58,6 +59,7 @@
 | 앞↔뒤 전환 | `R` | 상단 `앞→뒤` 버튼 |
 | 랜덤 섞기 | `S` | 상단 `랜덤 섞기` 버튼 |
 | 프리젠테이션 모드 시작 | `P` | 상단 `▶ 프리젠테이션` 버튼 |
+| 왼쪽 패널 접기 / 펼치기 (PC) | `[` | 좌상단 `☰` 드로어 버튼 |
 | 프리젠테이션 조작 | `Space`(일시정지/다음), `←`/`→`(이전/다음), `B`, `V`, `Esc`(종료) | 카드 탭 / 좌우 스와이프 / 하단 컨트롤 |
 | 퀴즈 / 테스트 조작 | `1`~`4` / 숫자 키패드(선택), 주관식 입력 후 `Enter`(제출), `Enter`/`Space`(다음/재시작), `Esc`(종료) | 선지 버튼 터치 |
 | 단축키 도움말 | `?` | 상단 `?` 버튼 |
@@ -110,3 +112,7 @@
 ## [2026-12-29 00:32] 업데이트 이력 (Commit ID: 182ead3)
 - **수정 내용**: 능동 학습 UX 및 단어 세트 학습 개선 (`css/style.css`, `index.html`, `js/app.js`, `js/quiz.js`, `js/storage.js`, `README.md`) — 4종 능동 학습 모드(`뜻 고르기`·`빈칸 쓰기`·`짝 맞추기`·`테스트`) `Space` 키 다음 이동·재시작 지원, 단어 세트 나누기(`전체`/`10`/`15`/`20`/`30`/`50개씩` + `직접 입력 n개씩` `1`~`1000`) 및 세트 범위 내 일반·능동 학습 연동(`deck.session.setSize`/`setIndex` 영속화), 2면 이후 배경 도트 패턴·점선·내부 프레임 제거 및 모든 면 무지 배경 통일, 카드 상단 중앙 대형 `O / O` 단어 카운터(`#card-word-counter`) 추가, 좌상단 `#card-face-badge` 삭제 및 `#card-face-steps` 상단 이동, 객관식 `빈칸 쓰기` 첫 철자 힌트 제거·단일 고정 밑줄 `( ______ )` 적용, `테스트` 내 `빈칸 쓰기` 주관식 직접 입력 전환(첫 철자 1개 + 단일 고정 밑줄 1개 `( r______ )`, 철자 수·구동사 여부 비노출, 정규화 채점 및 오답 자동 북마크 유지)
 - **검증 결과**: `node --check` 8개 JS 모듈 구문 오류 0건, 309개 DOM ID 100% 일치 확인(`DOM_IDS_OK: 309`), Node CLI 단위 테스트(`SPACE_KEY_HANDLER_OK`, `SET_PARTITION_TESTS_OK`, `CUSTOM_SET_SIZE_OK`, `BLANK_FORMAT_OK`, `SUBJECTIVE_CHECK_OK`, `OBJECTIVE_CLOZE_NO_HINT_OK`, `TEST_SUBJECTIVE_CLOZE_OK`) 전체 통과
+
+## [2026-12-29 00:36] 업데이트 이력 (Commit ID: 7c915ea)
+- **수정 내용**: 왼쪽 덱 패널 아코디언 접기/펼치기 및 오른쪽 패널 전체 너비 확장 구현 (`index.html`, `css/style.css`, `js/storage.js`, `js/app.js`, `README.md`) — `#app-shell`·`.sidebar-inner` 래퍼 및 PC 전용 접기(`#btn-collapse-sidebar`)/펼치기(`#btn-expand-sidebar`) 버튼·`[` 단축키 추가, `901px` 이상에서 `.sidebar-collapsed` 시 가로 아코디언 전환(`width: 0`, `translateX(-272px)`)과 `.study-view`/`.manage-view` `max-width: none` 전체 화면 확장, `state.settings.sidebarCollapsed` `localStorage` 영속화 및 `900px` 이하 모바일 드로어 유지
+- **검증 결과**: `node --check` 8개 JS 모듈 구문 오류 0건(`NODE_CHECK_8_OK`), 312개 DOM ID 100% 일치 확인(`DOM_IDS_OK: 312`), Node CLI 단위 테스트(`STORAGE_SIDEBAR_COLLAPSED_OK`, `CSS_ACCORDION_OK`, `APP_SIDEBAR_BINDINGS_OK`) 전체 통과
