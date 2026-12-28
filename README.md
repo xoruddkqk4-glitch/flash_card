@@ -128,3 +128,7 @@
 ## [2026-12-29 01:21] 업데이트 이력 (Commit ID: bd6037a)
 - **수정 내용**: 왼쪽 패널 펼침 시 펼치기 아이콘 숨김 수정 및 전체 세트 통합 짝 맞추기 Record History 구현 (`index.html`, `css/style.css`, `js/storage.js`, `js/sync.js`, `js/app.js`, `README.md`) — `#btn-expand-sidebar` 초기 `hidden` 및 `.menu-toggle-btn.sidebar-expand-btn` CSS 명시도·`applySidebarCollapsedState()` `.hidden` 토글로 펼침 상태 아이콘 완전 제거, 전역 `state.matchHistory`(최대 200건)·`lastPlayerName` 영속화·구버전 덱 기록 자동 마이그레이션 및 GitHub Gist `id` 중복 제거 병합 구현, 짝 맞추기 완료 시 세트명·일시 자동 기록 및 사용자 이름 저장 폼·동일 쌍수 전체 세트 Top 5 순위·통합 비교 모달(`#match-history-modal`: 목표 쌍 필터·`빠른 시간순`/`쌍당 속도순`/`최신 일시순` 정렬·검색·요약 통계·개별/전체 삭제) 추가
 - **검증 결과**: `node --check` 8개 JS 모듈 구문 오류 0건, 330개 DOM ID·사이드바 숨김·CSS 명시도 구조 검증(`DOM_AND_SIDEBAR_OK: 330`), Node CLI 단위 테스트(`STORAGE_MATCH_HISTORY_OK`, `SYNC_MATCH_HISTORY_OK`) 전체 통과
+
+## [2026-12-29 01:27] 업데이트 이력 (Commit ID: b1d958a)
+- **수정 내용**: `오답만`·`북마크` 필터 우측 리셋(`↺`) 버튼 추가 및 확인 모달 호출 수정 (`index.html`, `css/style.css`, `js/app.js`, `README.md`) — 상단 학습 필터(`.filter-group`) 내 `오답만`·`북마크`를 `.filter-pill-combo`로 감싸 각 버튼 오른쪽에 `#btn-reset-unknown`·`#btn-reset-bookmarked` 리셋 버튼 배치, 확인 모달·5초 실행 취소(Undo) 토스트·0건 시 `disabled` 자동 동기화·현재 필터 활성 중 리셋 시 `전체` 복귀 구현 및 `#btn-match-history-clear`의 `openConfirmModal` 옵션 객체 전달 수정
+- **검증 결과**: `node --check js/app.js` 구문 오류 0건, 332개 DOM ID·버튼 배치·CSS·`openConfirmModal` 10곳 호출 검증(`FILTER_RESET_AND_CONFIRM_OK: 332 confirm_calls: 10`) 전체 통과
