@@ -8,6 +8,7 @@
   const Parser = App.Parser;
   const Storage = App.Storage;
   const Cloze = App.Cloze;
+  const Quiz = App.Quiz;
   const TTS = App.TTS;
   const Sync = App.Sync;
   const Print = App.Print;
@@ -41,6 +42,25 @@
   let presJustSwiped = false;
   let draftPrintSettings = null;
   let printPreviewSpreadIndex = 0;
+  let activeActivity = 'cards'; // 'cards' | 'meaning' | 'cloze' | 'test' | 'match'
+  let quizSession = null;
+  const matchGame = {
+    active: false,
+    tiles: [],
+    pairs: 0,
+    matchedCount: 0,
+    selectedIndex: -1,
+    locked: false,
+    mistakes: 0,
+    penaltyMs: 0,
+    startTime: 0,
+    elapsedMs: 0,
+    rafId: null,
+    finished: false,
+    fromSide: 0,
+    toSide: 1,
+    penaltyTimer: null
+  };
   const presentation = {
     active: false,
     deckId: null,
@@ -138,6 +158,20 @@
       'print-show-guides', 'print-show-meta', 'print-summary-badge', 'print-preview-stage',
       'btn-print-preview-prev', 'print-preview-label', 'btn-print-preview-next',
       'btn-print-execute', 'print-root',
+      'quiz-count-meaning', 'btn-mode-meaning', 'quiz-count-cloze', 'btn-mode-cloze',
+      'btn-mode-match', 'quiz-count-test', 'btn-mode-test',
+      'quiz-stage', 'quiz-mode-badge', 'quiz-progress-text', 'quiz-stat-correct', 'quiz-stat-wrong',
+      'quiz-side-picker', 'quiz-from-side', 'quiz-to-side', 'btn-quiz-exit',
+      'quiz-question-card', 'quiz-type-badge', 'quiz-hint-badge', 'quiz-prompt-body', 'quiz-prompt-text',
+      'quiz-options', 'quiz-feedback', 'quiz-feedback-status', 'quiz-bookmark-chip', 'quiz-feedback-detail',
+      'btn-quiz-next',
+      'quiz-result-view', 'quiz-result-title', 'quiz-res-accuracy', 'quiz-res-correct', 'quiz-res-wrong', 'quiz-res-time',
+      'quiz-res-breakdown', 'quiz-wrong-list',
+      'btn-quiz-retry-wrong', 'btn-quiz-study-bookmarked', 'btn-quiz-mark-unknown', 'btn-quiz-restart', 'btn-quiz-done-exit',
+      'match-stage', 'match-timer', 'match-penalty-pop', 'match-best-badge', 'match-progress-badge',
+      'match-pair-select', 'match-from-side', 'match-to-side', 'btn-match-restart', 'btn-match-exit',
+      'match-board', 'match-result-view', 'match-result-title', 'match-result-time', 'match-result-record-badge',
+      'match-result-meta', 'match-history-list', 'btn-match-play-again', 'btn-match-done-exit',
       'toast', 'toast-message', 'btn-toast-undo'
     ];
     ids.forEach(function (id) {
@@ -232,6 +266,13 @@
     dom['tts-lang-front'].value = state.settings.ttsLangFront;
     dom['tts-lang-back'].value = state.settings.ttsLangBack;
     dom['tts-rate-select'].value = String(state.settings.ttsRate);
+
+    const quizCfg = Storage.sanitizeQuizSettings(state.settings.quiz);
+    state.settings.quiz = quizCfg;
+    if (dom['quiz-count-meaning']) dom['quiz-count-meaning'].value = String(quizCfg.meaningCount);
+    if (dom['quiz-count-cloze']) dom['quiz-count-cloze'].value = String(quizCfg.clozeCount);
+    if (dom['quiz-count-test']) dom['quiz-count-test'].value = String(quizCfg.testCount);
+    if (dom['match-pair-select']) dom['match-pair-select'].value = String(quizCfg.matchPairs);
   }
 
   /**
@@ -929,6 +970,32 @@
       dom['btn-presentation'].disabled = orderLen === 0;
     }
 
+    // 퀴즈/짝 맞추기 모드 버튼 활성화 표시
+    if (dom['btn-mode-meaning']) dom['btn-mode-meaning'].classList.toggle('active', activeActivity === 'meaning');
+    if (dom['btn-mode-cloze']) dom['btn-mode-cloze'].classList.toggle('active', activeActivity === 'cloze');
+    if (dom['btn-mode-match']) dom['btn-mode-match'].classList.toggle('active', activeActivity === 'match');
+    if (dom['btn-mode-test']) dom['btn-mode-test'].classList.toggle('active', activeActivity === 'test');
+
+    const progressRow = dom['study-view'].querySelector('.progress-row');
+    if (activeActivity !== 'cards') {
+      if (progressRow) progressRow.classList.add('hidden');
+      dom['card-stage'].classList.add('hidden');
+      dom['completion-view'].classList.add('hidden');
+      dom['filter-empty-state'].classList.add('hidden');
+      if (activeActivity === 'match') {
+        dom['quiz-stage'].classList.add('hidden');
+        dom['match-stage'].classList.remove('hidden');
+      } else {
+        dom['match-stage'].classList.add('hidden');
+        dom['quiz-stage'].classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (progressRow) progressRow.classList.remove('hidden');
+    if (dom['quiz-stage']) dom['quiz-stage'].classList.add('hidden');
+    if (dom['match-stage']) dom['match-stage'].classList.add('hidden');
+
     // 1) 표시할 카드가 없는 경우
     if (orderLen === 0) {
       dom['card-stage'].classList.add('hidden');
@@ -1569,6 +1636,10 @@
      ========================================================= */
   function selectDeck(deckId) {
     TTS.stop();
+    stopMatchTimer();
+    matchGame.active = false;
+    quizSession = null;
+    activeActivity = 'cards';
     state.activeDeckId = deckId;
     selectedCardIds.clear();
     manageMode = 'browse';
@@ -1830,11 +1901,617 @@
     const deck = Storage.getActiveDeck(state);
     if (!deck) return;
     TTS.stop();
+    stopMatchTimer();
+    matchGame.active = false;
+    quizSession = null;
+    activeActivity = 'cards';
     deck.session.filterMode = mode;
     Storage.rebuildSessionOrder(deck, { shuffle: Boolean(shouldShuffle) });
     deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
+  }
+
+  /* =========================================================
+     4종 능동 학습 모드 (뜻 고르기 · 빈칸 쓰기 · 짝 맞추기 · 테스트)
+     ========================================================= */
+  function getStudyFilterPoolCards(deck) {
+    if (!deck || !Array.isArray(deck.cards)) return [];
+    const mode = deck.session ? deck.session.filterMode : 'all';
+    if (mode === 'unknown') return deck.cards.filter(function (c) { return c.status === 'unknown'; });
+    if (mode === 'bookmarked') return deck.cards.filter(function (c) { return c.bookmarked; });
+    return deck.cards.slice();
+  }
+
+  function populateSideDropdown(selectEl, deck, selectedIdx) {
+    if (!selectEl || !deck) return;
+    const labels = getDeckSideLabels(deck);
+    selectEl.innerHTML = '';
+    for (let i = 0; i < labels.length; i++) {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = (i + 1) + '면 · ' + labels[i];
+      selectEl.appendChild(opt);
+    }
+    const safeIdx = Math.max(0, Math.min(labels.length - 1, Number(selectedIdx) || 0));
+    selectEl.value = String(safeIdx);
+  }
+
+  function formatDurationSec(ms) {
+    return (Math.max(0, Number(ms) || 0) / 1000).toFixed(1) + '초';
+  }
+
+  function stopMatchTimer() {
+    if (matchGame.rafId !== null) {
+      cancelAnimationFrame(matchGame.rafId);
+      matchGame.rafId = null;
+    }
+    if (matchGame.penaltyTimer) {
+      clearTimeout(matchGame.penaltyTimer);
+      matchGame.penaltyTimer = null;
+    }
+  }
+
+  function exitActivity() {
+    stopMatchTimer();
+    TTS.stop();
+    matchGame.active = false;
+    quizSession = null;
+    activeActivity = 'cards';
+    const deck = Storage.getActiveDeck(state);
+    if (deck) renderStudyView(deck);
+  }
+
+  function renderClozeHintPrompt(containerEl, question, revealed) {
+    containerEl.innerHTML = '';
+    if (!question || !Array.isArray(question.segments)) {
+      containerEl.textContent = question ? (question.sentence || '') : '';
+      return;
+    }
+    let firstReplaced = false;
+    question.segments.forEach(function (seg) {
+      if (seg.type === 'cloze') {
+        const span = document.createElement('span');
+        if (revealed) {
+          span.className = 'cloze-revealed';
+          span.textContent = seg.original;
+        } else {
+          span.className = 'cloze-hint-blank';
+          if (!firstReplaced && question.hintText) {
+            span.textContent = question.hintText;
+            firstReplaced = true;
+          } else {
+            span.textContent = '(   )';
+          }
+        }
+        containerEl.appendChild(span);
+      } else {
+        containerEl.appendChild(document.createTextNode(seg.text));
+      }
+    });
+  }
+
+  function getQuizModeLabel(mode) {
+    if (mode === 'meaning') return '뜻 고르기';
+    if (mode === 'cloze') return '빈칸 쓰기';
+    return '테스트';
+  }
+
+  function startQuizMode(mode, overrideCards) {
+    if (!Quiz) return;
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || deck.cards.length === 0) {
+      showToast('학습할 카드가 없습니다.');
+      return;
+    }
+
+    stopMatchTimer();
+    matchGame.active = false;
+    TTS.stop();
+
+    const quizCfg = Storage.sanitizeQuizSettings(state.settings.quiz);
+    const sideCount = getDeckSideCount(deck);
+    const fromSide = Math.max(0, Math.min(sideCount - 1, quizCfg.meaningFromSide));
+    let toSide = Math.max(0, Math.min(sideCount - 1, quizCfg.meaningToSide));
+    if (toSide === fromSide) toSide = fromSide === 0 ? 1 : 0;
+
+    const poolCards = Array.isArray(overrideCards) ? overrideCards : getStudyFilterPoolCards(deck);
+    if (poolCards.length === 0) {
+      showToast('현재 필터에 해당하는 카드가 없습니다.');
+      return;
+    }
+
+    let questions = [];
+    if (mode === 'meaning') {
+      const count = Array.isArray(overrideCards) ? 0 : quizCfg.meaningCount;
+      questions = Quiz.generateMeaningQuestions(deck, poolCards, { count: count, fromSide: fromSide, toSide: toSide });
+      if (questions.length === 0) {
+        showToast('선택한 출제면/보기면에 내용이 있는 카드가 부족합니다.');
+        return;
+      }
+    } else if (mode === 'cloze') {
+      const count = Array.isArray(overrideCards) ? 0 : quizCfg.clozeCount;
+      questions = Quiz.generateClozeQuestions(deck, poolCards, { count: count });
+      if (questions.length === 0) {
+        showToast('3면 예문에서 1면 단어를 찾을 수 있는 카드가 없습니다.');
+        return;
+      }
+    } else {
+      const count = Array.isArray(overrideCards) ? 0 : quizCfg.testCount;
+      questions = Quiz.generateTestQuestions(deck, poolCards, { count: count, fromSide: fromSide, toSide: toSide });
+      if (questions.length === 0) {
+        showToast('테스트를 생성할 수 있는 카드가 없습니다.');
+        return;
+      }
+    }
+
+    quizSession = {
+      mode: mode,
+      questions: questions,
+      index: 0,
+      answered: false,
+      selectedChoice: -1,
+      correctCount: 0,
+      wrongItems: [],
+      autoBookmarkedCount: 0,
+      startedAt: Date.now(),
+      finishedAt: 0,
+      finished: false,
+      fromSide: fromSide,
+      toSide: toSide,
+      typeStats: { meaning: { total: 0, correct: 0 }, cloze: { total: 0, correct: 0 } }
+    };
+
+    activeActivity = mode;
+    dom['quiz-mode-badge'].textContent = getQuizModeLabel(mode);
+    dom['quiz-side-picker'].classList.toggle('hidden', mode !== 'meaning');
+    if (mode === 'meaning') {
+      populateSideDropdown(dom['quiz-from-side'], deck, fromSide);
+      populateSideDropdown(dom['quiz-to-side'], deck, toSide);
+    }
+
+    renderStudyView(deck);
+    renderQuizQuestion();
+  }
+
+  function renderQuizQuestion() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || !quizSession) return;
+
+    dom['quiz-result-view'].classList.add('hidden');
+    dom['quiz-question-card'].classList.remove('hidden');
+
+    const q = quizSession.questions[quizSession.index];
+    if (!q) {
+      renderQuizResult();
+      return;
+    }
+
+    const total = quizSession.questions.length;
+    dom['quiz-progress-text'].textContent = (quizSession.index + 1) + ' / ' + total;
+    dom['quiz-stat-correct'].textContent = String(quizSession.correctCount);
+    dom['quiz-stat-wrong'].textContent = String(quizSession.wrongItems.length);
+
+    if (q.type === 'cloze') {
+      dom['quiz-type-badge'].textContent = '빈칸 쓰기';
+      const hintParts = [];
+      if (q.formLabel) hintParts.push(q.formLabel);
+      if (q.firstChar) hintParts.push('첫 글자: ' + q.firstChar);
+      dom['quiz-hint-badge'].textContent = hintParts.join(' · ');
+      dom['quiz-hint-badge'].classList.toggle('hidden', hintParts.length === 0);
+      renderClozeHintPrompt(dom['quiz-prompt-text'], q, quizSession.answered);
+    } else {
+      const labels = getDeckSideLabels(deck);
+      dom['quiz-type-badge'].textContent = '뜻 고르기 · ' + labels[q.fromSide] + ' → ' + labels[q.toSide];
+      dom['quiz-hint-badge'].classList.add('hidden');
+      dom['quiz-prompt-text'].textContent = q.promptText;
+    }
+
+    const optionsEl = dom['quiz-options'];
+    optionsEl.innerHTML = '';
+    q.choices.forEach(function (choice, idx) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quiz-option-btn';
+      btn.disabled = quizSession.answered;
+
+      if (quizSession.answered) {
+        if (idx === q.correctIndex) {
+          btn.classList.add('is-correct');
+        } else if (idx === quizSession.selectedChoice) {
+          btn.classList.add('is-wrong');
+        } else {
+          btn.classList.add('is-dimmed');
+        }
+      }
+
+      const keySpan = document.createElement('span');
+      keySpan.className = 'quiz-option-key';
+      keySpan.textContent = String(idx + 1);
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'quiz-option-text';
+      textSpan.textContent = choice.text;
+
+      btn.appendChild(keySpan);
+      btn.appendChild(textSpan);
+      btn.addEventListener('click', function () {
+        selectQuizOption(idx);
+      });
+      optionsEl.appendChild(btn);
+    });
+
+    const isLast = quizSession.index >= total - 1;
+    dom['btn-quiz-next'].textContent = isLast ? '결과 보기 (Enter) →' : '다음 문제 (Enter) →';
+    dom['btn-quiz-next'].classList.toggle('hidden', !quizSession.answered);
+    if (!quizSession.answered) {
+      dom['quiz-feedback'].classList.add('hidden');
+    }
+  }
+
+  function selectQuizOption(optionIdx) {
+    if (!quizSession || quizSession.finished || quizSession.answered) return;
+    const deck = Storage.getActiveDeck(state);
+    const q = quizSession.questions[quizSession.index];
+    if (!deck || !q || optionIdx < 0 || optionIdx >= q.choices.length) return;
+
+    quizSession.answered = true;
+    quizSession.selectedChoice = optionIdx;
+    const isCorrect = optionIdx === q.correctIndex;
+
+    if (quizSession.typeStats[q.type]) {
+      quizSession.typeStats[q.type].total++;
+      if (isCorrect) quizSession.typeStats[q.type].correct++;
+    }
+
+    let bookmarkNotice = '';
+    if (isCorrect) {
+      quizSession.correctCount++;
+    } else {
+      quizSession.wrongItems.push({
+        question: q,
+        pickedText: q.choices[optionIdx].text,
+        correctText: q.choices[q.correctIndex].text
+      });
+
+      // 테스트 모드에서 틀린 단어는 자동으로 북마크에 저장
+      if (quizSession.mode === 'test' && Quiz) {
+        const bmRes = Quiz.applyTestWrongBookmark(deck, q.cardId);
+        if (bmRes.updated) {
+          quizSession.autoBookmarkedCount++;
+          bookmarkNotice = '★ 북마크에 자동 저장됨';
+          persistState();
+          const counts = Storage.getDeckCounts(deck);
+          dom['count-bookmarked'].textContent = String(counts.bookmarked);
+        } else if (bmRes.alreadyBookmarked) {
+          bookmarkNotice = '★ 이미 북마크됨';
+        }
+      }
+    }
+
+    renderQuizQuestion();
+
+    const feedbackEl = dom['quiz-feedback'];
+    feedbackEl.className = 'quiz-feedback ' + (isCorrect ? 'is-correct' : 'is-wrong');
+    dom['quiz-feedback-status'].textContent = isCorrect
+      ? '✓ 정답입니다!'
+      : '✕ 오답입니다. (정답: ' + q.choices[q.correctIndex].text + ')';
+
+    if (bookmarkNotice) {
+      dom['quiz-bookmark-chip'].textContent = bookmarkNotice;
+      dom['quiz-bookmark-chip'].classList.remove('hidden');
+    } else {
+      dom['quiz-bookmark-chip'].classList.add('hidden');
+    }
+
+    const detailLines = [];
+    if (q.explanation.word && q.explanation.meaning) {
+      detailLines.push(q.explanation.word + ' — ' + q.explanation.meaning);
+    }
+    if (q.type === 'cloze' && q.explanation.translation) {
+      detailLines.push('해석: ' + q.explanation.translation);
+    }
+    dom['quiz-feedback-detail'].textContent = detailLines.join('\n');
+  }
+
+  function advanceQuiz() {
+    if (!quizSession || quizSession.finished || !quizSession.answered) return;
+    if (quizSession.index >= quizSession.questions.length - 1) {
+      renderQuizResult();
+      return;
+    }
+    quizSession.index++;
+    quizSession.answered = false;
+    quizSession.selectedChoice = -1;
+    renderQuizQuestion();
+  }
+
+  function renderQuizResult() {
+    if (!quizSession) return;
+    const deck = Storage.getActiveDeck(state);
+    quizSession.finished = true;
+    quizSession.finishedAt = Date.now();
+
+    dom['quiz-question-card'].classList.add('hidden');
+    dom['quiz-result-view'].classList.remove('hidden');
+
+    const total = quizSession.questions.length;
+    const correct = quizSession.correctCount;
+    const wrong = quizSession.wrongItems.length;
+    const accuracy = total > 0 ? Math.round((correct / total) * 100) : 0;
+    const elapsedMs = Math.max(0, quizSession.finishedAt - quizSession.startedAt);
+
+    dom['quiz-result-title'].textContent = getQuizModeLabel(quizSession.mode) + ' 결과';
+    dom['quiz-res-accuracy'].textContent = accuracy + '%';
+    dom['quiz-res-correct'].textContent = String(correct);
+    dom['quiz-res-wrong'].textContent = String(wrong);
+    dom['quiz-res-time'].textContent = formatDurationSec(elapsedMs);
+
+    const breakdownParts = [];
+    if (quizSession.mode === 'test') {
+      const ms = quizSession.typeStats.meaning;
+      const cs = quizSession.typeStats.cloze;
+      if (ms.total > 0) breakdownParts.push('뜻 고르기 ' + ms.correct + '/' + ms.total);
+      if (cs.total > 0) breakdownParts.push('빈칸 쓰기 ' + cs.correct + '/' + cs.total);
+      if (wrong > 0) {
+        breakdownParts.push('틀린 ' + wrong + '개 단어가 북마크에 자동 저장되었습니다.');
+      }
+    }
+    if (breakdownParts.length > 0) {
+      dom['quiz-res-breakdown'].textContent = breakdownParts.join(' · ');
+      dom['quiz-res-breakdown'].classList.remove('hidden');
+    } else {
+      dom['quiz-res-breakdown'].classList.add('hidden');
+    }
+
+    const wrongListEl = dom['quiz-wrong-list'];
+    wrongListEl.innerHTML = '';
+    if (wrong > 0) {
+      quizSession.wrongItems.forEach(function (item) {
+        const box = document.createElement('div');
+        box.className = 'quiz-wrong-item';
+        const qLine = document.createElement('div');
+        qLine.className = 'quiz-wrong-q';
+        qLine.textContent = item.question.type === 'cloze'
+          ? item.question.sentence
+          : item.question.promptText;
+        const aLine = document.createElement('div');
+        aLine.className = 'quiz-wrong-a';
+        const wSpan = document.createElement('span');
+        wSpan.className = 'ans-wrong';
+        wSpan.textContent = '내 답: ' + item.pickedText;
+        const sep = document.createTextNode('  ·  ');
+        const rSpan = document.createElement('span');
+        rSpan.className = 'ans-right';
+        rSpan.textContent = '정답: ' + item.correctText;
+        aLine.appendChild(wSpan);
+        aLine.appendChild(sep);
+        aLine.appendChild(rSpan);
+        box.appendChild(qLine);
+        box.appendChild(aLine);
+        wrongListEl.appendChild(box);
+      });
+      wrongListEl.classList.remove('hidden');
+    } else {
+      wrongListEl.classList.add('hidden');
+    }
+
+    dom['btn-quiz-retry-wrong'].classList.toggle('hidden', wrong === 0);
+    dom['btn-quiz-mark-unknown'].classList.toggle('hidden', wrong === 0);
+    dom['btn-quiz-study-bookmarked'].classList.toggle(
+      'hidden',
+      !(quizSession.mode === 'test' && wrong > 0 && deck && Storage.getDeckCounts(deck).bookmarked > 0)
+    );
+  }
+
+  /* 짝 맞추기 게임 */
+  function updateMatchTimerUI() {
+    if (!dom['match-timer']) return;
+    dom['match-timer'].textContent = formatDurationSec(matchGame.elapsedMs + matchGame.penaltyMs);
+  }
+
+  function startMatchTimer() {
+    stopMatchTimer();
+    matchGame.startTime = performance.now();
+    function tick(now) {
+      if (!matchGame.active || matchGame.finished) {
+        matchGame.rafId = null;
+        return;
+      }
+      matchGame.elapsedMs = Math.max(0, now - matchGame.startTime);
+      updateMatchTimerUI();
+      matchGame.rafId = requestAnimationFrame(tick);
+    }
+    matchGame.rafId = requestAnimationFrame(tick);
+  }
+
+  function renderMatchBoard() {
+    const board = dom['match-board'];
+    board.innerHTML = '';
+    dom['match-progress-badge'].textContent = matchGame.matchedCount + ' / ' + matchGame.pairs + '쌍';
+
+    matchGame.tiles.forEach(function (tile, idx) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'match-tile'
+        + (tile.matched ? ' is-matched' : '')
+        + (idx === matchGame.selectedIndex ? ' is-selected' : '');
+      btn.disabled = Boolean(tile.matched);
+      btn.textContent = tile.text;
+      btn.setAttribute('data-tile-index', String(idx));
+      btn.addEventListener('click', function () {
+        handleMatchTileClick(idx);
+      });
+      board.appendChild(btn);
+    });
+  }
+
+  function startMatchMode() {
+    if (!Quiz) return;
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || deck.cards.length < 2) {
+      showToast('짝 맞추기를 하려면 최소 2장의 카드가 필요합니다.');
+      return;
+    }
+
+    TTS.stop();
+    stopMatchTimer();
+    quizSession = null;
+
+    const quizCfg = Storage.sanitizeQuizSettings(state.settings.quiz);
+    const sideCount = getDeckSideCount(deck);
+    const fromSide = Math.max(0, Math.min(sideCount - 1, Number(dom['match-from-side'].options.length ? dom['match-from-side'].value : quizCfg.meaningFromSide)));
+    let toSide = Math.max(0, Math.min(sideCount - 1, Number(dom['match-to-side'].options.length ? dom['match-to-side'].value : quizCfg.meaningToSide)));
+    if (toSide === fromSide) toSide = fromSide === 0 ? 1 : 0;
+
+    populateSideDropdown(dom['match-from-side'], deck, fromSide);
+    populateSideDropdown(dom['match-to-side'], deck, toSide);
+
+    const poolCards = getStudyFilterPoolCards(deck);
+    const result = Quiz.buildMatchTiles(deck, poolCards.length >= 2 ? poolCards : deck.cards, {
+      pairCount: quizCfg.matchPairs,
+      fromSide: fromSide,
+      toSide: toSide
+    });
+    if (result.pairs < 2) {
+      showToast('선택한 면에 내용이 있는 카드가 2장 이상 필요합니다.');
+      return;
+    }
+
+    matchGame.active = true;
+    matchGame.tiles = result.tiles.map(function (t) {
+      return Object.assign({}, t, { matched: false });
+    });
+    matchGame.pairs = result.pairs;
+    matchGame.matchedCount = 0;
+    matchGame.selectedIndex = -1;
+    matchGame.locked = false;
+    matchGame.mistakes = 0;
+    matchGame.penaltyMs = 0;
+    matchGame.elapsedMs = 0;
+    matchGame.finished = false;
+    matchGame.fromSide = fromSide;
+    matchGame.toSide = toSide;
+
+    const recs = Storage.sanitizeMatchRecords(deck.matchRecords);
+    dom['match-best-badge'].textContent = recs.bestTimeMs
+      ? '🏆 최고 ' + formatDurationSec(recs.bestTimeMs)
+      : '🏆 최고 --';
+    dom['match-penalty-pop'].classList.add('hidden');
+    dom['match-result-view'].classList.add('hidden');
+    dom['match-board'].classList.remove('hidden');
+
+    activeActivity = 'match';
+    renderStudyView(deck);
+    renderMatchBoard();
+    startMatchTimer();
+  }
+
+  function handleMatchTileClick(idx) {
+    if (!matchGame.active || matchGame.finished || matchGame.locked) return;
+    const tile = matchGame.tiles[idx];
+    if (!tile || tile.matched) return;
+
+    if (matchGame.selectedIndex === idx) {
+      matchGame.selectedIndex = -1;
+      renderMatchBoard();
+      return;
+    }
+
+    if (matchGame.selectedIndex === -1) {
+      matchGame.selectedIndex = idx;
+      renderMatchBoard();
+      return;
+    }
+
+    const firstIdx = matchGame.selectedIndex;
+    const firstTile = matchGame.tiles[firstIdx];
+    if (firstTile.cardId === tile.cardId && firstTile.sideRole !== tile.sideRole) {
+      firstTile.matched = true;
+      tile.matched = true;
+      matchGame.selectedIndex = -1;
+      matchGame.matchedCount++;
+      renderMatchBoard();
+      if (matchGame.matchedCount >= matchGame.pairs) {
+        finishMatchGame();
+      }
+      return;
+    }
+
+    // 오답 매칭: +1.0초 페널티 + 흔들림 애니메이션
+    matchGame.mistakes++;
+    matchGame.penaltyMs += 1000;
+    matchGame.locked = true;
+    updateMatchTimerUI();
+
+    const pop = dom['match-penalty-pop'];
+    pop.classList.remove('hidden');
+    if (matchGame.penaltyTimer) clearTimeout(matchGame.penaltyTimer);
+    matchGame.penaltyTimer = setTimeout(function () {
+      pop.classList.add('hidden');
+    }, 850);
+
+    const tileEls = dom['match-board'].querySelectorAll('.match-tile');
+    if (tileEls[firstIdx]) tileEls[firstIdx].classList.add('is-mismatch');
+    if (tileEls[idx]) tileEls[idx].classList.add('is-mismatch');
+
+    setTimeout(function () {
+      matchGame.selectedIndex = -1;
+      matchGame.locked = false;
+      renderMatchBoard();
+    }, 380);
+  }
+
+  function finishMatchGame() {
+    matchGame.finished = true;
+    stopMatchTimer();
+    const deck = Storage.getActiveDeck(state);
+    const totalMs = Math.round(matchGame.elapsedMs + matchGame.penaltyMs);
+    updateMatchTimerUI();
+
+    const rec = deck ? Storage.recordMatchResult(deck, totalMs, matchGame.pairs, matchGame.mistakes) : null;
+    if (deck) persistState();
+
+    dom['match-board'].classList.add('hidden');
+    dom['match-result-view'].classList.remove('hidden');
+    dom['match-result-time'].textContent = formatDurationSec(totalMs);
+
+    const badge = dom['match-result-record-badge'];
+    if (rec && rec.isNewBest) {
+      badge.textContent = rec.prevBestMs === null
+        ? '🏆 첫 기록 달성!'
+        : '🏆 신기록 달성! ' + formatDurationSec(Math.abs(rec.diffMs)) + ' 단축';
+      badge.classList.remove('hidden');
+      dom['match-best-badge'].textContent = '🏆 최고 ' + formatDurationSec(rec.bestTimeMs);
+    } else if (rec && rec.prevBestMs !== null) {
+      badge.textContent = '최고 기록(' + formatDurationSec(rec.prevBestMs) + ')까지 +' + formatDurationSec(rec.diffMs);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+
+    dom['match-result-meta'].textContent =
+      matchGame.pairs + '쌍 완료 · 실수 ' + matchGame.mistakes + '회'
+      + (matchGame.penaltyMs > 0 ? ' (페널티 +' + formatDurationSec(matchGame.penaltyMs) + ')' : '');
+
+    const histEl = dom['match-history-list'];
+    histEl.innerHTML = '';
+    if (rec && Array.isArray(rec.history) && rec.history.length > 0) {
+      rec.history.slice(0, 5).forEach(function (h, i) {
+        const row = document.createElement('div');
+        row.className = 'match-history-row';
+        const left = document.createElement('span');
+        left.textContent = (i === 0 ? '이번 기록 · ' : (i + 1) + '회 전 · ') + h.pairs + '쌍 (실수 ' + h.mistakes + ')';
+        const right = document.createElement('strong');
+        right.textContent = formatDurationSec(h.timeMs);
+        row.appendChild(left);
+        row.appendChild(right);
+        histEl.appendChild(row);
+      });
+      histEl.classList.remove('hidden');
+    } else {
+      histEl.classList.add('hidden');
+    }
   }
 
   /* =========================================================
@@ -3540,8 +4217,107 @@
     });
     dom['tab-manage'].addEventListener('click', function () {
       TTS.stop();
+      stopMatchTimer();
+      matchGame.active = false;
+      quizSession = null;
+      activeActivity = 'cards';
       currentTab = 'manage';
       renderAll();
+    });
+
+    // 4종 학습 모드 런처 & 문항 수 드롭다운
+    ['meaning', 'cloze', 'test'].forEach(function (mKey) {
+      const sel = dom['quiz-count-' + mKey];
+      const settingKey = mKey + 'Count';
+      if (sel) {
+        sel.addEventListener('change', function () {
+          state.settings.quiz[settingKey] = Number(sel.value);
+          persistState({ skipAutoSync: true });
+        });
+      }
+    });
+    if (dom['btn-mode-meaning']) {
+      dom['btn-mode-meaning'].addEventListener('click', function () { startQuizMode('meaning'); });
+    }
+    if (dom['btn-mode-cloze']) {
+      dom['btn-mode-cloze'].addEventListener('click', function () { startQuizMode('cloze'); });
+    }
+    if (dom['btn-mode-match']) {
+      dom['btn-mode-match'].addEventListener('click', startMatchMode);
+    }
+    if (dom['btn-mode-test']) {
+      dom['btn-mode-test'].addEventListener('click', function () { startQuizMode('test'); });
+    }
+
+    // 퀴즈 스테이지 컨트롤
+    dom['btn-quiz-exit'].addEventListener('click', exitActivity);
+    dom['btn-quiz-done-exit'].addEventListener('click', exitActivity);
+    dom['btn-quiz-next'].addEventListener('click', advanceQuiz);
+    dom['btn-quiz-restart'].addEventListener('click', function () {
+      if (quizSession) startQuizMode(quizSession.mode);
+    });
+    dom['btn-quiz-retry-wrong'].addEventListener('click', function () {
+      const deck = Storage.getActiveDeck(state);
+      if (!deck || !quizSession || quizSession.wrongItems.length === 0) return;
+      const wrongIds = new Set(quizSession.wrongItems.map(function (w) { return w.question.cardId; }));
+      const retryCards = deck.cards.filter(function (c) { return wrongIds.has(c.id); });
+      startQuizMode(quizSession.mode, retryCards);
+    });
+    dom['btn-quiz-study-bookmarked'].addEventListener('click', function () {
+      setFilterMode('bookmarked', false);
+    });
+    dom['btn-quiz-mark-unknown'].addEventListener('click', function () {
+      const deck = Storage.getActiveDeck(state);
+      if (!deck || !quizSession || quizSession.wrongItems.length === 0) return;
+      const wrongIds = quizSession.wrongItems.map(function (w) { return w.question.cardId; });
+      const count = Storage.bulkUpdateCardStatus(deck, wrongIds, 'unknown');
+      if (count > 0) {
+        persistState();
+        showToast(count + "장의 오답 카드를 '몰라요'로 체크했습니다.");
+      }
+    });
+    dom['quiz-from-side'].addEventListener('change', function () {
+      if (!quizSession || quizSession.mode !== 'meaning') return;
+      const nextFrom = Number(dom['quiz-from-side'].value) || 0;
+      if (nextFrom === state.settings.quiz.meaningToSide) {
+        state.settings.quiz.meaningToSide = state.settings.quiz.meaningFromSide;
+      }
+      state.settings.quiz.meaningFromSide = nextFrom;
+      persistState({ skipAutoSync: true });
+      startQuizMode('meaning');
+    });
+    dom['quiz-to-side'].addEventListener('change', function () {
+      if (!quizSession || quizSession.mode !== 'meaning') return;
+      const nextTo = Number(dom['quiz-to-side'].value) || 0;
+      if (nextTo === state.settings.quiz.meaningFromSide) {
+        state.settings.quiz.meaningFromSide = state.settings.quiz.meaningToSide;
+      }
+      state.settings.quiz.meaningToSide = nextTo;
+      persistState({ skipAutoSync: true });
+      startQuizMode('meaning');
+    });
+
+    // 짝 맞추기 스테이지 컨트롤
+    dom['btn-match-exit'].addEventListener('click', exitActivity);
+    dom['btn-match-done-exit'].addEventListener('click', exitActivity);
+    dom['btn-match-restart'].addEventListener('click', startMatchMode);
+    dom['btn-match-play-again'].addEventListener('click', startMatchMode);
+    dom['match-pair-select'].addEventListener('change', function () {
+      state.settings.quiz.matchPairs = Number(dom['match-pair-select'].value) || 6;
+      persistState({ skipAutoSync: true });
+      startMatchMode();
+    });
+    dom['match-from-side'].addEventListener('change', function () {
+      if (Number(dom['match-from-side'].value) === Number(dom['match-to-side'].value)) {
+        dom['match-to-side'].value = String(matchGame.fromSide);
+      }
+      startMatchMode();
+    });
+    dom['match-to-side'].addEventListener('change', function () {
+      if (Number(dom['match-to-side'].value) === Number(dom['match-from-side'].value)) {
+        dom['match-from-side'].value = String(matchGame.toSide);
+      }
+      startMatchMode();
     });
 
     dom['font-scale-control'].addEventListener('click', function (e) {
@@ -4167,6 +4943,11 @@
       if (e.key === 'Escape') {
         if (isAnyModalOpen()) {
           closeAllModals();
+        } else if (dom['deck-sidebar'] && dom['deck-sidebar'].classList.contains('open')) {
+          closeSidebar();
+        } else if (activeActivity !== 'cards') {
+          e.preventDefault();
+          exitActivity();
         } else {
           closeSidebar();
         }
@@ -4206,6 +4987,46 @@
 
       const deck = Storage.getActiveDeck(state);
       if (!deck || currentTab !== 'study') return;
+
+      // 객관식 퀴즈 / 테스트 전용 키보드 조작 (상단 숫자키 + 숫자 키패드 + Enter + Esc)
+      if (activeActivity === 'meaning' || activeActivity === 'cloze' || activeActivity === 'test') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          exitActivity();
+          return;
+        }
+        const digitMatch = (e.code || '').match(/^(?:Digit|Numpad)([1-4])$/);
+        const numKey = digitMatch ? Number(digitMatch[1]) : (/^[1-4]$/.test(e.key) ? Number(e.key) : 0);
+        if (numKey >= 1 && numKey <= 4 && quizSession && !quizSession.finished && !quizSession.answered) {
+          e.preventDefault();
+          selectQuizOption(numKey - 1);
+          return;
+        }
+        if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          if (quizSession && quizSession.finished) {
+            startQuizMode(quizSession.mode);
+          } else if (quizSession && quizSession.answered) {
+            advanceQuiz();
+          }
+        }
+        return;
+      }
+
+      // 짝 맞추기 게임 전용 키보드 조작
+      if (activeActivity === 'match') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          exitActivity();
+        } else if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          startMatchMode();
+        } else if ((e.key === 'Enter' || e.code === 'NumpadEnter') && matchGame.finished) {
+          e.preventDefault();
+          startMatchMode();
+        }
+        return;
+      }
 
       if (deck.session.isCompleted) {
         if (e.key === 'ArrowLeft') {

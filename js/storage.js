@@ -231,6 +231,114 @@
     };
   }
 
+  const VALID_QUIZ_COUNTS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
+  const VALID_MATCH_PAIRS = { 6: true, 8: true, 10: true };
+
+  function createDefaultQuizSettings() {
+    return {
+      meaningCount: 10,
+      clozeCount: 10,
+      testCount: 10,
+      meaningFromSide: 0,
+      meaningToSide: 1,
+      matchPairs: 6
+    };
+  }
+
+  function sanitizeQuizSettings(raw) {
+    const d = createDefaultQuizSettings();
+    const src = raw && typeof raw === 'object' ? raw : {};
+
+    function pickCount(val, fallback) {
+      const n = Number(val);
+      return VALID_QUIZ_COUNTS[n] ? n : fallback;
+    }
+
+    const fromSide = Number.isFinite(Number(src.meaningFromSide)) && Number(src.meaningFromSide) >= 0
+      ? Math.min(MAX_SIDES - 1, Math.floor(Number(src.meaningFromSide)))
+      : d.meaningFromSide;
+    let toSide = Number.isFinite(Number(src.meaningToSide)) && Number(src.meaningToSide) >= 0
+      ? Math.min(MAX_SIDES - 1, Math.floor(Number(src.meaningToSide)))
+      : d.meaningToSide;
+    if (toSide === fromSide) toSide = fromSide === 0 ? 1 : 0;
+
+    const matchPairs = VALID_MATCH_PAIRS[Number(src.matchPairs)] ? Number(src.matchPairs) : d.matchPairs;
+
+    return {
+      meaningCount: pickCount(src.meaningCount, d.meaningCount),
+      clozeCount: pickCount(src.clozeCount, d.clozeCount),
+      testCount: pickCount(src.testCount, d.testCount),
+      meaningFromSide: fromSide,
+      meaningToSide: toSide,
+      matchPairs: matchPairs
+    };
+  }
+
+  function createDefaultMatchRecords() {
+    return {
+      bestTimeMs: null,
+      history: []
+    };
+  }
+
+  function sanitizeMatchRecords(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const best = Number(src.bestTimeMs);
+    const bestTimeMs = Number.isFinite(best) && best > 0 ? Math.round(best) : null;
+    const history = Array.isArray(src.history)
+      ? src.history
+          .map(function (entry) {
+            if (!entry || typeof entry !== 'object') return null;
+            const timeMs = Number(entry.timeMs);
+            if (!Number.isFinite(timeMs) || timeMs <= 0) return null;
+            return {
+              timeMs: Math.round(timeMs),
+              pairs: Math.max(1, Math.floor(Number(entry.pairs) || 6)),
+              mistakes: Math.max(0, Math.floor(Number(entry.mistakes) || 0)),
+              playedAt: typeof entry.playedAt === 'number' ? entry.playedAt : Date.now()
+            };
+          })
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
+    return { bestTimeMs: bestTimeMs, history: history };
+  }
+
+  function recordMatchResult(deck, timeMs, pairs, mistakes) {
+    if (!deck) return null;
+    const safeTime = Math.max(100, Math.round(Number(timeMs) || 0));
+    const safePairs = Math.max(1, Math.floor(Number(pairs) || 6));
+    const safeMistakes = Math.max(0, Math.floor(Number(mistakes) || 0));
+
+    deck.matchRecords = sanitizeMatchRecords(deck.matchRecords);
+    const prevBestMs = deck.matchRecords.bestTimeMs;
+    const isNewBest = prevBestMs === null || safeTime < prevBestMs;
+    const diffMs = prevBestMs === null ? 0 : (safeTime - prevBestMs);
+
+    if (isNewBest) {
+      deck.matchRecords.bestTimeMs = safeTime;
+    }
+
+    deck.matchRecords.history.unshift({
+      timeMs: safeTime,
+      pairs: safePairs,
+      mistakes: safeMistakes,
+      playedAt: Date.now()
+    });
+    if (deck.matchRecords.history.length > 10) {
+      deck.matchRecords.history = deck.matchRecords.history.slice(0, 10);
+    }
+
+    deck.updatedAt = Date.now();
+    return {
+      isNewBest: isNewBest,
+      prevBestMs: prevBestMs,
+      diffMs: diffMs,
+      bestTimeMs: deck.matchRecords.bestTimeMs,
+      history: deck.matchRecords.history
+    };
+  }
+
   function createDefaultState() {
     return {
       version: 1,
@@ -244,7 +352,8 @@
         ttsLangBack: 'auto',
         ttsRate: 1.0,
         presentation: createDefaultPresentationSettings(),
-        print: createDefaultPrintSettings()
+        print: createDefaultPrintSettings(),
+        quiz: createDefaultQuizSettings()
       }
     };
   }
@@ -370,6 +479,7 @@
       clozeConfig: schema.clozeConfig,
       createdAt: typeof rawDeck.createdAt === 'number' ? rawDeck.createdAt : Date.now(),
       updatedAt: typeof rawDeck.updatedAt === 'number' ? rawDeck.updatedAt : Date.now(),
+      matchRecords: sanitizeMatchRecords(rawDeck.matchRecords),
       cards: cards,
       session: {
         order: order,
@@ -430,7 +540,8 @@
           ttsLangBack: typeof rawSettings.ttsLangBack === 'string' ? rawSettings.ttsLangBack : 'auto',
           ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0,
           presentation: sanitizePresentationSettings(rawSettings.presentation),
-          print: sanitizePrintSettings(rawSettings.print)
+          print: sanitizePrintSettings(rawSettings.print),
+          quiz: sanitizeQuizSettings(rawSettings.quiz)
         }
       };
     } catch (err) {
@@ -565,6 +676,7 @@
       clozeConfig: schema.clozeConfig,
       createdAt: now,
       updatedAt: now,
+      matchRecords: createDefaultMatchRecords(),
       cards: cards,
       session: createDefaultSession(cards.map(function (c) { return c.id; }))
     };
@@ -1130,6 +1242,11 @@
     sanitizePresentationSettings: sanitizePresentationSettings,
     createDefaultPrintSettings: createDefaultPrintSettings,
     sanitizePrintSettings: sanitizePrintSettings,
+    createDefaultQuizSettings: createDefaultQuizSettings,
+    sanitizeQuizSettings: sanitizeQuizSettings,
+    createDefaultMatchRecords: createDefaultMatchRecords,
+    sanitizeMatchRecords: sanitizeMatchRecords,
+    recordMatchResult: recordMatchResult,
     loadState: loadState,
     saveState: saveState,
     getActiveDeck: getActiveDeck,
