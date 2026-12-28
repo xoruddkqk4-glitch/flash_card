@@ -16,32 +16,43 @@
   <script src="js/app.js" defer></script>
 </head>
 <body>
-  <div class="app-shell">
+  <div id="app-shell" class="app-shell">
     <!-- 모바일 드로어 배경 -->
     <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
 
-    <!-- 좌측 덱 사이드바 (PC 고정 / 모바일 드로어) -->
+    <!-- 좌측 덱 사이드바 (PC 아코디언 / 모바일 드로어) -->
     <aside id="deck-sidebar" class="sidebar" aria-label="덱 목록">
-      <div class="sidebar-header">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">▤</span>
-          <span class="brand-title">플래시카드</span>
+      <div class="sidebar-inner">
+        <div class="sidebar-header">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">▤</span>
+            <span class="brand-title">플래시카드</span>
+          </div>
+          <div class="sidebar-header-actions">
+            <button id="btn-collapse-sidebar" class="icon-btn desktop-only sidebar-toggle-btn" type="button" title="왼쪽 패널 접기 ([)" aria-label="왼쪽 패널 접기" aria-controls="deck-sidebar" aria-expanded="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                <line x1="9" y1="3" x2="9" y2="21"></line>
+                <polyline points="16 15 13 12 16 9"></polyline>
+              </svg>
+            </button>
+            <button id="btn-close-sidebar" class="icon-btn mobile-only" type="button" aria-label="사이드바 닫기">✕</button>
+          </div>
         </div>
-        <button id="btn-close-sidebar" class="icon-btn mobile-only" type="button" aria-label="사이드바 닫기">✕</button>
-      </div>
 
-      <div class="sidebar-actions">
-        <button id="btn-new-deck" class="btn btn-primary" type="button">+ 새 덱 만들기</button>
-        <button id="btn-new-folder" class="btn btn-secondary" type="button" title="새 폴더 만들기">📁 새 폴더</button>
-      </div>
+        <div class="sidebar-actions">
+          <button id="btn-new-deck" class="btn btn-primary" type="button">+ 새 덱 만들기</button>
+          <button id="btn-new-folder" class="btn btn-secondary" type="button" title="새 폴더 만들기">📁 새 폴더</button>
+        </div>
 
-      <div class="sidebar-section-label">내 덱 목록</div>
-      <nav id="deck-list" class="deck-list" aria-label="저장된 덱"></nav>
+        <div class="sidebar-section-label">내 덱 목록</div>
+        <nav id="deck-list" class="deck-list" aria-label="저장된 덱"></nav>
 
-      <div class="sidebar-footer">
-        <button id="btn-sidebar-upload-txt" class="btn btn-ghost btn-full" type="button">
-          TXT 파일로 새 덱 올리기
-        </button>
+        <div class="sidebar-footer">
+          <button id="btn-sidebar-upload-txt" class="btn btn-ghost btn-full" type="button">
+            TXT 파일로 새 덱 올리기
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -51,6 +62,13 @@
       <header class="topbar">
         <div class="topbar-left">
           <button id="btn-open-sidebar" class="menu-toggle-btn mobile-only" type="button" aria-label="덱 목록 열기">☰</button>
+          <button id="btn-expand-sidebar" class="menu-toggle-btn sidebar-expand-btn desktop-only" type="button" title="왼쪽 패널 펼치기 ([)" aria-label="왼쪽 패널 펼치기" aria-controls="deck-sidebar" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+              <polyline points="14 9 17 12 14 15"></polyline>
+            </svg>
+          </button>
           <h1 id="active-deck-title" class="deck-heading">플래시카드</h1>
         </div>
 
@@ -774,6 +792,7 @@
           <div class="shortcut-item"><span>앞↔뒤 출제 전환</span><kbd>R</kbd></div>
           <div class="shortcut-item"><span>랜덤 섞기</span><kbd>S</kbd></div>
           <div class="shortcut-item"><span>프리젠테이션 모드</span><kbd>P</kbd></div>
+          <div class="shortcut-item"><span>왼쪽 패널 접기 / 펼치기</span><kbd>[</kbd></div>
         </div>
         <div class="mobile-gesture-note">
           <strong>프리젠테이션 단축키:</strong> <kbd>Space</kbd>(일시정지/다음), <kbd>←</kbd>/<kbd>→</kbd>(이전/다음 단계), <kbd>B</kbd>(북마크), <kbd>V</kbd>(음성), <kbd>Esc</kbd>(종료)<br>

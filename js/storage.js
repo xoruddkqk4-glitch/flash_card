@@ -355,6 +355,7 @@
       settings: {
         fontScale: 'large',
         theme: 'light',
+        sidebarCollapsed: false,
         ttsLangFront: 'auto',
         ttsLangBack: 'auto',
         ttsRate: 1.0,
@@ -551,6 +552,7 @@
         settings: {
           fontScale: VALID_FONT_SCALES[rawSettings.fontScale] ? rawSettings.fontScale : 'large',
           theme: VALID_THEMES[rawSettings.theme] ? rawSettings.theme : 'light',
+          sidebarCollapsed: Boolean(rawSettings.sidebarCollapsed),
           ttsLangFront: typeof rawSettings.ttsLangFront === 'string' ? rawSettings.ttsLangFront : 'auto',
           ttsLangBack: typeof rawSettings.ttsLangBack === 'string' ? rawSettings.ttsLangBack : 'auto',
           ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0,

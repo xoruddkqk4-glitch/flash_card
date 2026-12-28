@@ -98,7 +98,8 @@
 
   function cacheDom() {
     const ids = [
-      'sidebar-backdrop', 'deck-sidebar', 'btn-close-sidebar', 'btn-open-sidebar',
+      'app-shell', 'sidebar-backdrop', 'deck-sidebar', 'btn-collapse-sidebar', 'btn-expand-sidebar',
+      'btn-close-sidebar', 'btn-open-sidebar',
       'btn-new-deck', 'btn-new-folder', 'deck-list', 'btn-sidebar-upload-txt', 'active-deck-title',
       'view-tabs', 'tab-study', 'tab-manage', 'font-scale-control',
       'btn-sync', 'btn-print', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
@@ -277,6 +278,8 @@
     if (dom['quiz-count-cloze']) dom['quiz-count-cloze'].value = String(quizCfg.clozeCount);
     if (dom['quiz-count-test']) dom['quiz-count-test'].value = String(quizCfg.testCount);
     if (dom['match-pair-select']) dom['match-pair-select'].value = String(quizCfg.matchPairs);
+
+    applySidebarCollapsedState();
   }
 
   /**
@@ -335,6 +338,36 @@
   function closeSidebar() {
     dom['deck-sidebar'].classList.remove('open');
     dom['sidebar-backdrop'].classList.add('hidden');
+  }
+
+  function applySidebarCollapsedState() {
+    const collapsed = Boolean(state && state.settings && state.settings.sidebarCollapsed);
+    if (dom['app-shell']) {
+      dom['app-shell'].classList.toggle('sidebar-collapsed', collapsed);
+    }
+    if (dom['btn-collapse-sidebar']) {
+      dom['btn-collapse-sidebar'].setAttribute('aria-expanded', String(!collapsed));
+    }
+    if (dom['btn-expand-sidebar']) {
+      dom['btn-expand-sidebar'].setAttribute('aria-expanded', String(!collapsed));
+    }
+  }
+
+  function setSidebarCollapsed(collapsed, moveFocus) {
+    state.settings.sidebarCollapsed = Boolean(collapsed);
+    applySidebarCollapsedState();
+    persistState({ skipAutoSync: true });
+    if (moveFocus && typeof window !== 'undefined' && window.innerWidth > 900) {
+      if (state.settings.sidebarCollapsed && dom['btn-expand-sidebar']) {
+        dom['btn-expand-sidebar'].focus();
+      } else if (!state.settings.sidebarCollapsed && dom['btn-collapse-sidebar']) {
+        dom['btn-collapse-sidebar'].focus();
+      }
+    }
+  }
+
+  function toggleDesktopSidebar(moveFocus) {
+    setSidebarCollapsed(!state.settings.sidebarCollapsed, moveFocus);
   }
 
   function getModalFocusableElements(modalEl) {
@@ -4303,6 +4336,12 @@
     dom['btn-open-sidebar'].addEventListener('click', openSidebar);
     dom['btn-close-sidebar'].addEventListener('click', closeSidebar);
     dom['sidebar-backdrop'].addEventListener('click', closeSidebar);
+    dom['btn-collapse-sidebar'].addEventListener('click', function () {
+      setSidebarCollapsed(true, true);
+    });
+    dom['btn-expand-sidebar'].addEventListener('click', function () {
+      setSidebarCollapsed(false, true);
+    });
 
     dom['btn-new-deck'].addEventListener('click', function () {
       closeSidebar();
@@ -5197,6 +5236,12 @@
       if (e.key === '?') {
         e.preventDefault();
         openModal('help-modal');
+        return;
+      }
+
+      if (e.key === '[' && typeof window !== 'undefined' && window.innerWidth > 900) {
+        e.preventDefault();
+        toggleDesktopSidebar(true);
         return;
       }
 
