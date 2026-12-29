@@ -1092,14 +1092,14 @@ select:focus-visible {
   }
 }
 
+/* 면 전환: 비균등 scaleX는 긴 문장(예문 면)을 가로로 늘였다 줄이는 왜곡을 만들므로
+   크기 변형 없이 투명도 페이드만 사용합니다. */
 @keyframes cardFlipReveal {
   from {
     opacity: 0.72;
-    transform: scaleX(0.94);
   }
   to {
     opacity: 1;
-    transform: scaleX(1);
   }
 }
 
@@ -3656,11 +3656,11 @@ kbd {
 @keyframes clozeRevealPop {
   from {
     opacity: 0.45;
-    transform: translateY(2px) scale(0.97);
+    transform: translateY(2px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
