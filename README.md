@@ -140,3 +140,7 @@
 ## [2026-12-29 09:16] 업데이트 이력 (Commit ID: 3f9e51f)
 - **수정 내용**: 연습용(빈칸8개) 유인물 첫 열 1행 고정 및 동적 글자 크기 자동 조정 구현 (`js/print.js`, `css/style.css`, `js/app.js`, `README.md`) — 줄바꿈·연속 공백 단일 공백 정규화(`normalizePracticeSingleLineText`), A4 가로 9열 셀 폭 기준 Canvas 2D 실측(및 폭 추정 폴백) 동적 폰트 크기 계산(`computePracticeFontPt`, 최소 `2.5pt`), 미리보기 DOM 실측 보정(`fitPreviewPracticeTexts`) 및 모달 오픈 후 렌더링 순서 조정, `.print-practice-text` `white-space: nowrap` 1행 강제 적용
 - **검증 결과**: `node -c js/print.js`, `node -c js/app.js` 구문 오류 0건, Node.js 단위 검증(`SINGLE-LINE DYNAMIC FIT TESTS PASSED` — 줄바꿈 정규화 및 단문 `10pt`·중문 `6.76pt`·장문 `2.5pt`·고밀도 30행 `6.4pt` 동적 축소 확인) 전체 통과
+
+## [2026-12-29 10:04] 업데이트 이력 (Commit ID: aedec00)
+- **수정 내용**: 학습 모드 면 전환 시 텍스트 확대 후 축소 현상 수정 (`css/style.css`) — 면 전환 애니메이션 `cardFlipReveal`의 비균등 `scaleX(0.94→1)` 변형을 제거하고 투명도 페이드만 유지(학습·발표 모드 공통), 빈칸 정답 공개 애니메이션 `clozeRevealPop`의 `scale(0.97→1)` 제거로 3면(예문)처럼 긴 문장에서 카드가 가로로 늘어나며 글자가 커졌다 줄어드는 듯 보이던 왜곡 해소
+- **검증 결과**: 브라우저 검증(4면 테스트 덱, `prefers-reduced-motion: no-preference` 에뮬레이션) — 1→2→3(빈칸)→3(공개)→4→1면 순환, 탭·버튼 문구 갱신, 발표 모드 넘김 정상, 레이아웃 깨짐 및 콘솔 앱 오류 0건
