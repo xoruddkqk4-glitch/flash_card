@@ -31,6 +31,14 @@
   const MIN_PRACTICE_ROWS = 1;
   const MAX_PRACTICE_ROWS = 30;
   const DEFAULT_PRACTICE_ROWS = 10;
+  const PRACTICE_PAGE_PRINT_WIDTH_MM = 277; // A4 landscape 297mm - 20mm margins
+  const PRACTICE_CELL_PADDING_X_MM = 1.2;
+  const PRACTICE_FIT_SAFETY_MM = 1.1; // extra breathing room for print font hinting
+  const PRACTICE_PT_PER_MM = 72 / 25.4;
+  const PRACTICE_PX_PER_MM = 96 / 25.4;
+  const PRACTICE_PREVIEW_CQW_PER_PT = 100 / (PRACTICE_PAGE_PRINT_WIDTH_MM * PRACTICE_PT_PER_MM);
+  const PRACTICE_MIN_FONT_PT = 2.5;
+  let practiceMeasureCtx = null;
 
   function normalizeMode(mode) {
     return (mode === 'folding' || mode === 'sheet' || mode === 'practice') ? mode : 'duplex';
@@ -239,23 +247,126 @@
     return pages;
   }
 
+  function normalizePracticeSingleLineText(text) {
+    return String(text || '').replace(/\s*\r?\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  function getPracticeBaseFontPt(rowsPerPage) {
+    const n = normalizePracticeRows(rowsPerPage);
+    if (n <= 6) return 11;
+    if (n <= 10) return 10;
+    if (n <= 14) return 9;
+    if (n <= 20) return 8;
+    if (n <= 25) return 7;
+    return 6.4;
+  }
+
+  function estimateVisualWidthEm(text) {
+    let total = 0;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (/[\u1100-\u11FF\u3000-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF01-\uFF60]/.test(ch)) {
+        total += 1.02;
+      } else if (/[WM@%]/.test(ch)) {
+        total += 0.85;
+      } else if (/[ilI1.,:;'"!|\s\[\]()]/.test(ch)) {
+        total += 0.36;
+      } else if (/[A-Z0-9]/.test(ch)) {
+        total += 0.64;
+      } else {
+        total += 0.56;
+      }
+    }
+    return total;
+  }
+
+  function getPracticeMeasureContext() {
+    if (practiceMeasureCtx) return practiceMeasureCtx;
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    try {
+      const canvas = document.createElement('canvas');
+      practiceMeasureCtx = canvas.getContext ? canvas.getContext('2d') : null;
+      return practiceMeasureCtx;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function getPracticeFontFamily() {
+    if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.body && window.getComputedStyle) {
+      const ff = window.getComputedStyle(document.body).fontFamily;
+      if (ff) return ff;
+    }
+    return 'sans-serif';
+  }
+
+  function computePracticeFontPt(text, rowsPerPage, blankCols) {
+    const singleText = normalizePracticeSingleLineText(text);
+    const basePt = getPracticeBaseFontPt(rowsPerPage);
+    if (!singleText) return basePt;
+
+    const totalCols = 1 + (blankCols || PRACTICE_BLANK_COLS);
+    const colWidthMm = PRACTICE_PAGE_PRINT_WIDTH_MM / totalCols;
+    const availMm = Math.max(8, colWidthMm - (PRACTICE_CELL_PADDING_X_MM * 2) - PRACTICE_FIT_SAFETY_MM);
+    const ctx = getPracticeMeasureContext();
+
+    if (ctx) {
+      const basePx = basePt * (96 / 72);
+      const availPx = availMm * PRACTICE_PX_PER_MM;
+      ctx.font = '500 ' + basePx + 'px ' + getPracticeFontFamily();
+      const measuredPx = ctx.measureText(singleText).width;
+      const rawPt = measuredPx > availPx ? (basePt * (availPx / measuredPx) * 0.96) : basePt;
+      return Math.max(PRACTICE_MIN_FONT_PT, Math.min(basePt, Math.round(rawPt * 100) / 100));
+    }
+
+    const availPt = availMm * PRACTICE_PT_PER_MM;
+    const emWidth = estimateVisualWidthEm(singleText);
+    const rawPt = emWidth > 0 ? Math.min(basePt, (availPt / emWidth) * 0.96) : basePt;
+    return Math.max(PRACTICE_MIN_FONT_PT, Math.round(rawPt * 100) / 100);
+  }
+
+  function fitPreviewPracticeTexts(containerEl) {
+    if (!containerEl || typeof window === 'undefined' || !window.getComputedStyle) return;
+    const cells = containerEl.querySelectorAll('.print-page-practice.is-preview .print-practice-cell.is-prompt');
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      const textEl = cell.querySelector('.print-practice-text');
+      if (!textEl || !textEl.textContent) continue;
+
+      const cellCs = window.getComputedStyle(cell);
+      const availW = cell.clientWidth - (parseFloat(cellCs.paddingLeft) || 0) - (parseFloat(cellCs.paddingRight) || 0) - 1;
+      if (availW <= 0) continue;
+
+      const sheet = cell.closest ? cell.closest('.print-preview-sheet') : null;
+      let sheetInnerW = 0;
+      if (sheet) {
+        const sheetCs = window.getComputedStyle(sheet);
+        sheetInnerW = sheet.clientWidth - (parseFloat(sheetCs.paddingLeft) || 0) - (parseFloat(sheetCs.paddingRight) || 0);
+      }
+
+      for (let pass = 0; pass < 2; pass++) {
+        const textW = Math.max(textEl.scrollWidth, textEl.getBoundingClientRect().width);
+        if (textW > availW) {
+          const curPx = parseFloat(window.getComputedStyle(textEl).fontSize) || 10;
+          const nextPx = Math.max(3, curPx * (availW / textW) * 0.96);
+          if (sheetInnerW > 0) {
+            textEl.style.fontSize = ((nextPx / sheetInnerW) * 100).toFixed(3) + 'cqw';
+          } else {
+            textEl.style.fontSize = nextPx.toFixed(2) + 'px';
+          }
+        } else {
+          break;
+        }
+      }
+    }
+  }
+
   function getPracticeRowTier(rowsPerPage) {
     const n = normalizePracticeRows(rowsPerPage);
     if (n <= 8) return 'p-prac-rows-lg';
     if (n <= 12) return 'p-prac-rows-md';
     if (n <= 18) return 'p-prac-rows-sm';
     return 'p-prac-rows-xs';
-  }
-
-  function getPracticeTextTier(text, rowsPerPage) {
-    const str = String(text || '');
-    const len = str.length;
-    const lines = str.split('\n').length;
-    const factor = rowsPerPage <= 8 ? 1.15 : (rowsPerPage <= 12 ? 1 : (rowsPerPage <= 18 ? 0.78 : 0.6));
-
-    if (len <= Math.round(14 * factor) && lines <= 2) return 'p-prac-txt-md';
-    if (len <= Math.round(28 * factor) && lines <= 3) return 'p-prac-txt-sm';
-    return 'p-prac-txt-xs';
   }
   function getPrintTextTier(text, mode, columns, density) {
     const str = String(text || '');
@@ -533,7 +644,7 @@
     return table;
   }
 
-  function createPracticeGridElement(page, sideInfo) {
+  function createPracticeGridElement(page, sideInfo, isPreview) {
     const blankCols = page.blankCols || PRACTICE_BLANK_COLS;
     const totalCols = 1 + blankCols;
     const grid = el('div', 'print-practice-grid ' + getPracticeRowTier(page.rowsPerPage));
@@ -545,8 +656,13 @@
       const promptCell = el('div', 'print-practice-cell is-prompt' + (slot ? '' : ' is-empty'));
       if (slot) {
         const sides = getCardSides(slot.card, sideInfo.sideCount);
-        const text = sides[page.sideIndex] || '';
-        const textEl = el('div', 'print-practice-text ' + getPracticeTextTier(text, page.rowsPerPage), text);
+        const rawText = sides[page.sideIndex] || '';
+        const singleText = normalizePracticeSingleLineText(rawText);
+        const fittedPt = computePracticeFontPt(singleText, page.rowsPerPage, blankCols);
+        const textEl = el('div', 'print-practice-text', singleText);
+        textEl.style.fontSize = isPreview
+          ? (fittedPt * PRACTICE_PREVIEW_CQW_PER_PT).toFixed(3) + 'cqw'
+          : fittedPt.toFixed(2) + 'pt';
         promptCell.appendChild(textEl);
       }
       grid.appendChild(promptCell);
@@ -589,7 +705,7 @@
         sideCount: page.sideCount || 2,
         sideLabels: Array.isArray(page.sideLabels) ? page.sideLabels : ['앞면', '뒷면']
       };
-      practiceWrap.appendChild(createPracticeGridElement(page, sideInfo));
+      practiceWrap.appendChild(createPracticeGridElement(page, sideInfo, isPreview));
       pageEl.appendChild(practiceWrap);
       return pageEl;
     }
@@ -749,6 +865,9 @@
     buildPracticePages: buildPracticePages,
     normalizePracticeRows: normalizePracticeRows,
     normalizePracticeSide: normalizePracticeSide,
+    normalizePracticeSingleLineText: normalizePracticeSingleLineText,
+    computePracticeFontPt: computePracticeFontPt,
+    fitPreviewPracticeTexts: fitPreviewPracticeTexts,
     getPrintTextTier: getPrintTextTier,
     buildPagesData: buildPagesData,
     buildPrintDocumentFragment: buildPrintDocumentFragment,

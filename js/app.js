@@ -4848,6 +4848,9 @@
     const stage = dom['print-preview-stage'];
     stage.innerHTML = '';
     stage.appendChild(preview.element);
+    if (draftPrintSettings.mode === 'practice') {
+      Print.fitPreviewPracticeTexts(stage);
+    }
 
     dom['print-summary-badge'].textContent = preview.cardCount + '장 · 총 ' + preview.totalPages + '쪽';
     dom['print-preview-label'].textContent = preview.rangeLabel;
@@ -4868,8 +4871,8 @@
     populatePrintFilterOptions(deck, draftPrintSettings.filter);
     draftPrintSettings.practiceSide = populatePrintPracticeSideOptions(deck, draftPrintSettings.practiceSide);
     syncPrintModalUI();
-    renderPrintPreview();
     openModal('print-modal');
+    renderPrintPreview();
   }
 
   function applyPrintPageOrientation(isLandscape) {

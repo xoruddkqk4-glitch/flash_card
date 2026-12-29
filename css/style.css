@@ -3523,41 +3523,37 @@ kbd {
 }
 
 .print-page.is-preview .print-practice-cell.is-prompt {
-  padding: 0.35cqw 0.5cqw;
+  padding: 0.25cqw 0.42cqw;
 }
 
 .print-page.is-print-output .print-practice-cell.is-prompt {
-  padding: 1.2mm 1.6mm;
+  padding: 0.8mm 1.2mm;
 }
 
-/* 행 밀도별 기본 글자 크기 (미리보기 cqw) */
-.print-page.is-preview .print-practice-grid.p-prac-rows-lg { font-size: 1.65cqw; }
-.print-page.is-preview .print-practice-grid.p-prac-rows-md { font-size: 1.45cqw; }
-.print-page.is-preview .print-practice-grid.p-prac-rows-sm { font-size: 1.18cqw; }
+/* 행 밀도별 기본 글자 크기 폴백 (미리보기 cqw) */
+.print-page.is-preview .print-practice-grid.p-prac-rows-lg { font-size: 1.40cqw; }
+.print-page.is-preview .print-practice-grid.p-prac-rows-md { font-size: 1.27cqw; }
+.print-page.is-preview .print-practice-grid.p-prac-rows-sm { font-size: 1.15cqw; }
 .print-page.is-preview .print-practice-grid.p-prac-rows-xs { font-size: 0.95cqw; }
 
-/* 행 밀도별 기본 글자 크기 (실제 A4 가로 인쇄 pt) */
-.print-page.is-print-output .print-practice-grid.p-prac-rows-lg { font-size: 10.5pt; }
-.print-page.is-print-output .print-practice-grid.p-prac-rows-md { font-size: 9.5pt; }
-.print-page.is-print-output .print-practice-grid.p-prac-rows-sm { font-size: 8pt; }
-.print-page.is-print-output .print-practice-grid.p-prac-rows-xs { font-size: 6.8pt; }
+/* 행 밀도별 기본 글자 크기 폴백 (실제 A4 가로 인쇄 pt) */
+.print-page.is-print-output .print-practice-grid.p-prac-rows-lg { font-size: 11pt; }
+.print-page.is-print-output .print-practice-grid.p-prac-rows-md { font-size: 10pt; }
+.print-page.is-print-output .print-practice-grid.p-prac-rows-sm { font-size: 9pt; }
+.print-page.is-print-output .print-practice-grid.p-prac-rows-xs { font-size: 7.5pt; }
 
 .print-practice-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
   text-align: center;
   color: #111111;
   font-weight: 500;
-  line-height: 1.24;
+  line-height: 1.15;
   max-width: 100%;
-  max-height: 100%;
   overflow: hidden;
+  text-overflow: clip;
 }
-
-.print-practice-text.p-prac-txt-md { font-size: 1em; }
-.print-practice-text.p-prac-txt-sm { font-size: 0.88em; }
-.print-practice-text.p-prac-txt-xs { font-size: 0.76em; }
 
 /* =========================================================
    A4 인쇄 / PDF 저장 미디어 쿼리
