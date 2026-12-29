@@ -27,8 +27,29 @@
     }
   };
 
+  const PRACTICE_BLANK_COLS = 8;
+  const MIN_PRACTICE_ROWS = 1;
+  const MAX_PRACTICE_ROWS = 30;
+  const DEFAULT_PRACTICE_ROWS = 10;
+
   function normalizeMode(mode) {
-    return (mode === 'folding' || mode === 'sheet') ? mode : 'duplex';
+    return (mode === 'folding' || mode === 'sheet' || mode === 'practice') ? mode : 'duplex';
+  }
+
+  function normalizePracticeRows(rows) {
+    if (rows === undefined || rows === null || rows === '') return DEFAULT_PRACTICE_ROWS;
+    const n = Math.floor(Number(rows));
+    if (!Number.isFinite(n) || n < MIN_PRACTICE_ROWS) return DEFAULT_PRACTICE_ROWS;
+    return Math.min(MAX_PRACTICE_ROWS, n);
+  }
+
+  function normalizePracticeSide(side, sideCount) {
+    const count = Math.max(2, Math.min(10, Math.floor(Number(sideCount) || 2)));
+    const fallback = Math.min(1, count - 1);
+    if (side === undefined || side === null || side === '') return fallback;
+    const n = Math.floor(Number(side));
+    if (!Number.isFinite(n) || n < 0) return fallback;
+    return Math.min(count - 1, n);
   }
 
   function normalizeColumns(columns) {
@@ -42,8 +63,22 @@
   /**
    * 출력 모드·열 수·밀도에 맞는 그리드 사양 반환
    */
-  function getGridSpec(mode, columns, density) {
+  function getGridSpec(mode, columns, density, practiceRows) {
     const m = normalizeMode(mode);
+    if (m === 'practice') {
+      const rows = normalizePracticeRows(practiceRows);
+      return {
+        cols: 1 + PRACTICE_BLANK_COLS,
+        rows: rows,
+        perPage: rows,
+        blankCols: PRACTICE_BLANK_COLS,
+        orientation: 'landscape',
+        label: rows + '단어 (빈칸 ' + PRACTICE_BLANK_COLS + '개)',
+        shortLabel: rows + '단어',
+        foldAxis: null,
+        sheetGroups: 1
+      };
+    }
     const c = normalizeColumns(columns);
     const d = normalizeDensity(density);
     const key = m === 'sheet' ? ('sheet' + c) : ('card' + c);
@@ -178,8 +213,50 @@
   }
 
   /**
-   * 텍스트 길이·줄 수 및 셀 공간에 맞는 인쇄용 폰트 티어 산출
+   * 연습용(빈칸8개) 페이지 배열 생성 — 마지막 페이지도 빈 행 패딩으로 행 높이 고정
    */
+  function buildPracticePages(items, rowsPerPage, sideIndex) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const safeRows = normalizePracticeRows(rowsPerPage);
+    const safeSide = Number.isFinite(Number(sideIndex)) && Number(sideIndex) >= 0 ? Math.floor(Number(sideIndex)) : 1;
+    const pages = [];
+
+    for (let offset = 0, pageIdx = 0; offset < items.length; offset += safeRows, pageIdx++) {
+      const rows = new Array(safeRows);
+      for (let r = 0; r < safeRows; r++) {
+        rows[r] = offset + r < items.length ? items[offset + r] : null;
+      }
+      pages.push({
+        pageNumber: pageIdx + 1,
+        side: 'practice',
+        rows: rows,
+        rowsPerPage: safeRows,
+        sideIndex: safeSide,
+        blankCols: PRACTICE_BLANK_COLS
+      });
+    }
+
+    return pages;
+  }
+
+  function getPracticeRowTier(rowsPerPage) {
+    const n = normalizePracticeRows(rowsPerPage);
+    if (n <= 8) return 'p-prac-rows-lg';
+    if (n <= 12) return 'p-prac-rows-md';
+    if (n <= 18) return 'p-prac-rows-sm';
+    return 'p-prac-rows-xs';
+  }
+
+  function getPracticeTextTier(text, rowsPerPage) {
+    const str = String(text || '');
+    const len = str.length;
+    const lines = str.split('\n').length;
+    const factor = rowsPerPage <= 8 ? 1.15 : (rowsPerPage <= 12 ? 1 : (rowsPerPage <= 18 ? 0.78 : 0.6));
+
+    if (len <= Math.round(14 * factor) && lines <= 2) return 'p-prac-txt-md';
+    if (len <= Math.round(28 * factor) && lines <= 3) return 'p-prac-txt-sm';
+    return 'p-prac-txt-xs';
+  }
   function getPrintTextTier(text, mode, columns, density) {
     const str = String(text || '');
     const len = str.length;
@@ -238,24 +315,34 @@
     const sideInfo = getDeckSideInfo(deck);
     const columns = (mode === 'sheet' && sideInfo.sideCount >= 3) ? 2 : normalizeColumns(cfg.columns);
     const density = normalizeDensity(cfg.density);
-    const spec = getGridSpec(mode, columns, density);
     const items = filterCardsForPrint(deck, cfg.filter);
+    const orientation = mode === 'practice' ? 'landscape' : 'portrait';
 
+    let spec = null;
     let pages = [];
-    if (mode === 'duplex') {
-      pages = buildDuplexPages(items, spec.cols, spec.rows, cfg.flipEdge);
-    } else if (mode === 'folding') {
-      pages = buildFoldingPages(items, spec.cols, spec.rows, spec.foldAxis);
+    if (mode === 'practice') {
+      const practiceSide = normalizePracticeSide(cfg.practiceSide, sideInfo.sideCount);
+      const practiceRows = normalizePracticeRows(cfg.practiceRows);
+      spec = getGridSpec(mode, columns, density, practiceRows);
+      pages = buildPracticePages(items, practiceRows, practiceSide);
     } else {
-      pages = buildSheetPages(items, columns, spec.rows);
+      spec = getGridSpec(mode, columns, density);
+      if (mode === 'duplex') {
+        pages = buildDuplexPages(items, spec.cols, spec.rows, cfg.flipEdge);
+      } else if (mode === 'folding') {
+        pages = buildFoldingPages(items, spec.cols, spec.rows, spec.foldAxis);
+      } else {
+        pages = buildSheetPages(items, columns, spec.rows);
+      }
     }
 
     for (let i = 0; i < pages.length; i++) {
       pages[i].sideCount = sideInfo.sideCount;
       pages[i].sideLabels = sideInfo.sideLabels;
+      pages[i].orientation = orientation;
     }
 
-    return { items: items, spec: spec, pages: pages, sideInfo: sideInfo };
+    return { items: items, spec: spec, pages: pages, sideInfo: sideInfo, orientation: orientation };
   }
 
   function el(tag, className, text) {
@@ -446,10 +533,37 @@
     return table;
   }
 
+  function createPracticeGridElement(page, sideInfo) {
+    const blankCols = page.blankCols || PRACTICE_BLANK_COLS;
+    const totalCols = 1 + blankCols;
+    const grid = el('div', 'print-practice-grid ' + getPracticeRowTier(page.rowsPerPage));
+    grid.style.setProperty('--practice-cols', String(totalCols));
+    grid.style.setProperty('--practice-rows', String(page.rowsPerPage));
+
+    for (let r = 0; r < page.rows.length; r++) {
+      const slot = page.rows[r];
+      const promptCell = el('div', 'print-practice-cell is-prompt' + (slot ? '' : ' is-empty'));
+      if (slot) {
+        const sides = getCardSides(slot.card, sideInfo.sideCount);
+        const text = sides[page.sideIndex] || '';
+        const textEl = el('div', 'print-practice-text ' + getPracticeTextTier(text, page.rowsPerPage), text);
+        promptCell.appendChild(textEl);
+      }
+      grid.appendChild(promptCell);
+
+      for (let b = 0; b < blankCols; b++) {
+        grid.appendChild(el('div', 'print-practice-cell is-blank'));
+      }
+    }
+
+    return grid;
+  }
+
   function getSideLabel(side) {
     if (side === 'front') return '앞면 (Q)';
     if (side === 'back') return '뒷면 (A)';
     if (side === 'folding') return '접이식 카드';
+    if (side === 'practice') return '연습용(빈칸8개)';
     return '단어장';
   }
 
@@ -457,6 +571,29 @@
    * 단일 .print-page 요소 생성
    */
   function createPageElement(page, totalPages, deckName, settings, isPreview) {
+    if (page.side === 'practice') {
+      const practiceClasses = [
+        'print-page',
+        'print-page-practice',
+        'is-landscape',
+        isPreview ? 'is-preview' : 'is-print-output'
+      ].join(' ');
+      const pageEl = el('section', practiceClasses);
+
+      const header = el('header', 'print-practice-header');
+      header.appendChild(el('span', 'print-practice-title', (deckName || '플래시카드') + ' (' + page.pageNumber + ')'));
+      pageEl.appendChild(header);
+
+      const practiceWrap = el('div', 'print-practice-wrap');
+      const sideInfo = {
+        sideCount: page.sideCount || 2,
+        sideLabels: Array.isArray(page.sideLabels) ? page.sideLabels : ['앞면', '뒷면']
+      };
+      practiceWrap.appendChild(createPracticeGridElement(page, sideInfo));
+      pageEl.appendChild(practiceWrap);
+      return pageEl;
+    }
+
     const classes = [
       'print-page',
       'print-page-' + page.side,
@@ -542,15 +679,22 @@
         totalSpreads: 0,
         rangeLabel: '0 / 0쪽',
         cardCount: 0,
-        spec: data.spec
+        spec: data.spec,
+        orientation: data.orientation
       };
     }
 
     const isDuplex = normalizeMode(settings.mode) === 'duplex';
+    const isLandscape = data.orientation === 'landscape';
     const totalSpreads = isDuplex ? Math.ceil(totalPages / 2) : totalPages;
     const safeIdx = Math.max(0, Math.min(totalSpreads - 1, Number(spreadIndex) || 0));
 
-    const container = el('div', isDuplex ? 'print-preview-spread' : 'print-preview-single');
+    const container = el(
+      'div',
+      isDuplex
+        ? 'print-preview-spread'
+        : ('print-preview-single' + (isLandscape ? ' is-landscape' : ''))
+    );
     let rangeLabel = '';
 
     if (isDuplex) {
@@ -573,8 +717,11 @@
     } else {
       const singlePage = data.pages[safeIdx];
       const wrap = el('div', 'print-preview-sheet-wrap');
-      wrap.appendChild(el('div', 'print-preview-caption', getSideLabel(singlePage.side) + ' · ' + singlePage.pageNumber + '쪽'));
-      const sheet = el('div', 'print-preview-sheet');
+      const caption = singlePage.side === 'practice'
+        ? ('연습용(빈칸8개) · ' + (singlePage.sideLabels[singlePage.sideIndex] || ((singlePage.sideIndex + 1) + '면')) + ' · ' + singlePage.pageNumber + '쪽')
+        : (getSideLabel(singlePage.side) + ' · ' + singlePage.pageNumber + '쪽');
+      wrap.appendChild(el('div', 'print-preview-caption', caption));
+      const sheet = el('div', 'print-preview-sheet' + (isLandscape ? ' is-landscape' : ''));
       sheet.appendChild(createPageElement(singlePage, totalPages, deck.name, settings, true));
       wrap.appendChild(sheet);
       container.appendChild(wrap);
@@ -588,7 +735,8 @@
       totalSpreads: totalSpreads,
       rangeLabel: rangeLabel,
       cardCount: cardCount,
-      spec: data.spec
+      spec: data.spec,
+      orientation: data.orientation
     };
   }
 
@@ -598,6 +746,9 @@
     buildDuplexPages: buildDuplexPages,
     buildFoldingPages: buildFoldingPages,
     buildSheetPages: buildSheetPages,
+    buildPracticePages: buildPracticePages,
+    normalizePracticeRows: normalizePracticeRows,
+    normalizePracticeSide: normalizePracticeSide,
     getPrintTextTier: getPrintTextTier,
     buildPagesData: buildPagesData,
     buildPrintDocumentFragment: buildPrintDocumentFragment,

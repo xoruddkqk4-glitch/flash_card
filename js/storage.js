@@ -208,7 +208,7 @@
     };
   }
 
-  const VALID_PRINT_MODES = { duplex: true, folding: true, sheet: true };
+  const VALID_PRINT_MODES = { duplex: true, folding: true, sheet: true, practice: true };
   const VALID_PRINT_DENSITIES = { large: true, medium: true, compact: true };
   const VALID_PRINT_FILTERS = { all: true, unknown: true, bookmarked: true, unseen: true, known: true };
 
@@ -220,13 +220,32 @@
       density: 'medium',
       filter: 'all',
       showGuides: true,
-      showMeta: true
+      showMeta: true,
+      practiceSide: 1,
+      practiceRows: 10
     };
   }
 
   function sanitizePrintSettings(raw) {
     const defaults = createDefaultPrintSettings();
     const src = raw && typeof raw === 'object' ? raw : {};
+
+    let practiceSide = defaults.practiceSide;
+    if (src.practiceSide !== undefined && src.practiceSide !== null && src.practiceSide !== '') {
+      const parsedSide = Number(src.practiceSide);
+      if (Number.isFinite(parsedSide) && parsedSide >= 0) {
+        practiceSide = Math.min(MAX_SIDES - 1, Math.floor(parsedSide));
+      }
+    }
+
+    let practiceRows = defaults.practiceRows;
+    if (src.practiceRows !== undefined && src.practiceRows !== null && src.practiceRows !== '') {
+      const parsedRows = Number(src.practiceRows);
+      if (Number.isFinite(parsedRows) && parsedRows >= 1) {
+        practiceRows = Math.min(30, Math.floor(parsedRows));
+      }
+    }
+
     return {
       mode: VALID_PRINT_MODES[src.mode] ? src.mode : defaults.mode,
       flipEdge: src.flipEdge === 'short' ? 'short' : defaults.flipEdge,
@@ -234,7 +253,9 @@
       density: VALID_PRINT_DENSITIES[src.density] ? src.density : defaults.density,
       filter: VALID_PRINT_FILTERS[src.filter] ? src.filter : defaults.filter,
       showGuides: typeof src.showGuides === 'boolean' ? src.showGuides : defaults.showGuides,
-      showMeta: typeof src.showMeta === 'boolean' ? src.showMeta : defaults.showMeta
+      showMeta: typeof src.showMeta === 'boolean' ? src.showMeta : defaults.showMeta,
+      practiceSide: practiceSide,
+      practiceRows: practiceRows
     };
   }
 

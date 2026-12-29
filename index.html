@@ -1102,6 +1102,7 @@
               <button class="segmented-btn active" type="button" data-print-mode="duplex" aria-pressed="true">양면 카드</button>
               <button class="segmented-btn" type="button" data-print-mode="folding" aria-pressed="false">접이식 카드</button>
               <button class="segmented-btn" type="button" data-print-mode="sheet" aria-pressed="false">2열 단어장</button>
+              <button class="segmented-btn" type="button" data-print-mode="practice" aria-pressed="false">연습용(빈칸8개)</button>
             </div>
             <p id="print-mode-desc" class="print-mode-desc"></p>
           </div>
@@ -1126,7 +1127,30 @@
             </select>
           </div>
 
-          <div class="form-row">
+          <div id="print-practice-options" class="print-practice-options hidden">
+            <div class="form-row">
+              <label class="field-label" for="print-practice-side">첫 칸에 넣을 면</label>
+              <select id="print-practice-side" class="select"></select>
+            </div>
+
+            <div class="form-row">
+              <label class="field-label" for="print-practice-rows">한 페이지당 단어 수 (1~30)</label>
+              <div class="print-practice-rows-row">
+                <input id="print-practice-rows" class="input print-practice-rows-input tabular-nums" type="number" min="1" max="30" step="1" inputmode="numeric" value="10">
+                <span class="print-practice-rows-unit">단어</span>
+              </div>
+              <div class="print-practice-presets" role="group" aria-label="페이지당 단어 수 빠른 선택">
+                <button class="pres-preset-btn" type="button" data-print-practice-rows="5">5</button>
+                <button class="pres-preset-btn" type="button" data-print-practice-rows="8">8</button>
+                <button class="pres-preset-btn active" type="button" data-print-practice-rows="10">10</button>
+                <button class="pres-preset-btn" type="button" data-print-practice-rows="12">12</button>
+                <button class="pres-preset-btn" type="button" data-print-practice-rows="15">15</button>
+                <button class="pres-preset-btn" type="button" data-print-practice-rows="20">20</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="print-col-row" class="form-row">
             <span class="field-label">배치 열 수 (A4 세로)</span>
             <div class="segmented-control print-col-group" role="group" aria-label="배치 열 수">
               <button id="btn-print-col-2" class="segmented-btn active" type="button" data-print-columns="2" aria-pressed="true">2열</button>
@@ -1134,7 +1158,7 @@
             </div>
           </div>
 
-          <div class="form-row">
+          <div id="print-density-row" class="form-row">
             <span class="field-label">페이지당 카드 수</span>
             <div class="segmented-control print-density-group" role="group" aria-label="페이지당 카드 수">
               <button id="btn-print-density-large" class="segmented-btn" type="button" data-print-density="large" aria-pressed="false">6장 (2×3)</button>
@@ -1143,7 +1167,7 @@
             </div>
           </div>
 
-          <div class="form-row print-checks-row">
+          <div id="print-checks-row" class="form-row print-checks-row">
             <label class="checkbox-row" for="print-show-guides">
               <input id="print-show-guides" type="checkbox" checked>
               <span>재단선 · 접는선 표시</span>
@@ -1157,7 +1181,7 @@
 
         <div class="print-preview-pane">
           <div class="print-preview-topbar">
-            <span class="print-preview-title">A4 세로 실시간 미리보기</span>
+            <span id="print-preview-title" class="print-preview-title">A4 세로 실시간 미리보기</span>
             <span id="print-summary-badge" class="print-summary-badge tabular-nums">0장 · 총 0쪽</span>
           </div>
           <div id="print-preview-stage" class="print-preview-stage"></div>

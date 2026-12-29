@@ -165,6 +165,8 @@
       'pres-complete', 'pres-complete-title', 'pres-complete-desc', 'btn-pres-restart', 'btn-pres-complete-exit',
       'btn-pres-prev', 'btn-pres-play-pause', 'btn-pres-next', 'btn-pres-mode-toggle', 'btn-pres-exit',
       'print-modal', 'print-mode-desc', 'print-flip-row', 'print-filter-select',
+      'print-practice-options', 'print-practice-side', 'print-practice-rows',
+      'print-col-row', 'print-density-row', 'print-checks-row', 'print-preview-title',
       'btn-print-col-2', 'btn-print-col-4',
       'btn-print-density-large', 'btn-print-density-medium', 'btn-print-density-compact',
       'print-show-guides', 'print-show-meta', 'print-summary-badge', 'print-preview-stage',
@@ -4723,8 +4725,39 @@
   const PRINT_MODE_DESCRIPTIONS = {
     duplex: '홀수쪽에 앞면, 짝수쪽에 뒷면을 자동 미러링 배치해 양면 인쇄 후 재단할 수 있습니다.',
     folding: '한 카드 안에 앞·뒷면을 나란히 배치해 잘라서 반으로 접어 쓰는 플래시카드입니다.',
-    sheet: '앞면과 뒷면을 한눈에 나란히 보는 단어장·학습지 표 형식으로 출력합니다.'
+    sheet: '앞면과 뒷면을 한눈에 나란히 보는 단어장·학습지 표 형식으로 출력합니다.',
+    practice: 'A4 가로 용지에 선택한 면의 데이터를 첫 칸에 넣고, 오른쪽에 필기용 빈칸 8개(총 9열)를 배치합니다.'
   };
+
+  function populatePrintPracticeSideOptions(deck, selectedSide) {
+    const labels = Storage.getDeckSideLabels(deck);
+    const select = dom['print-practice-side'];
+    select.innerHTML = '';
+    labels.forEach(function (label, idx) {
+      const opt = document.createElement('option');
+      opt.value = String(idx);
+      opt.textContent = (idx + 1) + '면 · ' + label;
+      select.appendChild(opt);
+    });
+    const fallback = Math.min(1, labels.length - 1);
+    const parsed = (selectedSide === undefined || selectedSide === null || selectedSide === '')
+      ? fallback
+      : Number(selectedSide);
+    const safeSide = Number.isFinite(parsed) && parsed >= 0
+      ? Math.min(labels.length - 1, Math.floor(parsed))
+      : fallback;
+    select.value = String(safeSide);
+    return safeSide;
+  }
+
+  function syncPrintPracticePresetButtons() {
+    if (!draftPrintSettings) return;
+    dom['print-modal'].querySelectorAll('[data-print-practice-rows]').forEach(function (btn) {
+      const active = Number(btn.getAttribute('data-print-practice-rows')) === Number(draftPrintSettings.practiceRows);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
 
   function populatePrintFilterOptions(deck, selectedFilter) {
     const counts = Storage.getDeckCounts(deck);
@@ -4750,6 +4783,7 @@
     if (!draftPrintSettings) return;
     const mode = draftPrintSettings.mode;
     const cols = draftPrintSettings.columns;
+    const isPractice = mode === 'practice';
 
     dom['print-modal'].querySelectorAll('[data-print-mode]').forEach(function (btn) {
       const active = btn.getAttribute('data-print-mode') === mode;
@@ -4759,6 +4793,11 @@
 
     dom['print-mode-desc'].textContent = PRINT_MODE_DESCRIPTIONS[mode] || '';
     dom['print-flip-row'].classList.toggle('hidden', mode !== 'duplex');
+    dom['print-col-row'].classList.toggle('hidden', isPractice);
+    dom['print-density-row'].classList.toggle('hidden', isPractice);
+    dom['print-checks-row'].classList.toggle('hidden', isPractice);
+    dom['print-practice-options'].classList.toggle('hidden', !isPractice);
+    dom['print-preview-title'].textContent = isPractice ? 'A4 가로 실시간 미리보기' : 'A4 세로 실시간 미리보기';
 
     dom['print-modal'].querySelectorAll('[data-print-flip]').forEach(function (btn) {
       const active = btn.getAttribute('data-print-flip') === draftPrintSettings.flipEdge;
@@ -4766,26 +4805,34 @@
       btn.setAttribute('aria-pressed', String(active));
     });
 
-    dom['btn-print-col-2'].textContent = mode === 'sheet' ? '1단 (2열)' : '2열';
-    dom['btn-print-col-4'].textContent = mode === 'sheet' ? '2단 (4열)' : '4열';
-    dom['print-modal'].querySelectorAll('[data-print-columns]').forEach(function (btn) {
-      const active = Number(btn.getAttribute('data-print-columns')) === cols;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
+    if (!isPractice) {
+      dom['btn-print-col-2'].textContent = mode === 'sheet' ? '1단 (2열)' : '2열';
+      dom['btn-print-col-4'].textContent = mode === 'sheet' ? '2단 (4열)' : '4열';
+      dom['print-modal'].querySelectorAll('[data-print-columns]').forEach(function (btn) {
+        const active = Number(btn.getAttribute('data-print-columns')) === cols;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
 
-    const largeSpec = Print.getGridSpec(mode, cols, 'large');
-    const medSpec = Print.getGridSpec(mode, cols, 'medium');
-    const compactSpec = Print.getGridSpec(mode, cols, 'compact');
-    dom['btn-print-density-large'].textContent = largeSpec.shortLabel;
-    dom['btn-print-density-medium'].textContent = medSpec.shortLabel;
-    dom['btn-print-density-compact'].textContent = compactSpec.shortLabel;
+      const largeSpec = Print.getGridSpec(mode, cols, 'large');
+      const medSpec = Print.getGridSpec(mode, cols, 'medium');
+      const compactSpec = Print.getGridSpec(mode, cols, 'compact');
+      dom['btn-print-density-large'].textContent = largeSpec.shortLabel;
+      dom['btn-print-density-medium'].textContent = medSpec.shortLabel;
+      dom['btn-print-density-compact'].textContent = compactSpec.shortLabel;
 
-    dom['print-modal'].querySelectorAll('[data-print-density]').forEach(function (btn) {
-      const active = btn.getAttribute('data-print-density') === draftPrintSettings.density;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
+      dom['print-modal'].querySelectorAll('[data-print-density]').forEach(function (btn) {
+        const active = btn.getAttribute('data-print-density') === draftPrintSettings.density;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    dom['print-practice-side'].value = String(draftPrintSettings.practiceSide);
+    if (document.activeElement !== dom['print-practice-rows']) {
+      dom['print-practice-rows'].value = String(draftPrintSettings.practiceRows);
+    }
+    syncPrintPracticePresetButtons();
 
     dom['print-show-guides'].checked = Boolean(draftPrintSettings.showGuides);
     dom['print-show-meta'].checked = Boolean(draftPrintSettings.showMeta);
@@ -4819,14 +4866,35 @@
     draftPrintSettings = Storage.sanitizePrintSettings(state.settings.print);
     printPreviewSpreadIndex = 0;
     populatePrintFilterOptions(deck, draftPrintSettings.filter);
+    draftPrintSettings.practiceSide = populatePrintPracticeSideOptions(deck, draftPrintSettings.practiceSide);
     syncPrintModalUI();
     renderPrintPreview();
     openModal('print-modal');
   }
 
+  function applyPrintPageOrientation(isLandscape) {
+    let styleEl = document.getElementById('print-dynamic-page-style');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'print-dynamic-page-style';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = isLandscape
+      ? '@page { size: A4 landscape; margin: 10mm; }'
+      : '@page { size: A4 portrait; margin: 10mm; }';
+    if (dom['print-root']) {
+      dom['print-root'].setAttribute('data-orientation', isLandscape ? 'landscape' : 'portrait');
+    }
+  }
+
   function clearPrintRoot() {
     if (dom['print-root']) {
       dom['print-root'].innerHTML = '';
+      dom['print-root'].removeAttribute('data-orientation');
+    }
+    const styleEl = document.getElementById('print-dynamic-page-style');
+    if (styleEl && styleEl.parentNode) {
+      styleEl.parentNode.removeChild(styleEl);
     }
   }
 
@@ -4845,6 +4913,7 @@
     persistState({ skipAutoSync: true });
 
     clearPrintRoot();
+    applyPrintPageOrientation(nextSettings.mode === 'practice');
     dom['print-root'].appendChild(Print.buildPrintDocumentFragment(deck, nextSettings));
     window.print();
   }
@@ -5646,6 +5715,44 @@
       draftPrintSettings.filter = dom['print-filter-select'].value;
       printPreviewSpreadIndex = 0;
       renderPrintPreview();
+    });
+    dom['print-practice-side'].addEventListener('change', function () {
+      if (!draftPrintSettings) return;
+      draftPrintSettings.practiceSide = Number(dom['print-practice-side'].value) || 0;
+      renderPrintPreview();
+    });
+    dom['print-practice-rows'].addEventListener('input', function () {
+      if (!draftPrintSettings) return;
+      const raw = dom['print-practice-rows'].value.trim();
+      const parsed = Math.floor(Number(raw));
+      if (raw !== '' && Number.isFinite(parsed) && parsed >= 1 && parsed <= 30) {
+        draftPrintSettings.practiceRows = parsed;
+        printPreviewSpreadIndex = 0;
+        syncPrintPracticePresetButtons();
+        renderPrintPreview();
+      }
+    });
+    function commitPrintPracticeRows() {
+      if (!draftPrintSettings) return;
+      const clamped = Print.normalizePracticeRows(dom['print-practice-rows'].value);
+      draftPrintSettings.practiceRows = clamped;
+      dom['print-practice-rows'].value = String(clamped);
+      printPreviewSpreadIndex = 0;
+      syncPrintPracticePresetButtons();
+      renderPrintPreview();
+    }
+    dom['print-practice-rows'].addEventListener('change', commitPrintPracticeRows);
+    dom['print-practice-rows'].addEventListener('blur', commitPrintPracticeRows);
+    dom['print-modal'].querySelectorAll('[data-print-practice-rows]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!draftPrintSettings) return;
+        const rows = Print.normalizePracticeRows(btn.getAttribute('data-print-practice-rows'));
+        draftPrintSettings.practiceRows = rows;
+        dom['print-practice-rows'].value = String(rows);
+        printPreviewSpreadIndex = 0;
+        syncPrintModalUI();
+        renderPrintPreview();
+      });
     });
     dom['print-show-guides'].addEventListener('change', function () {
       if (!draftPrintSettings) return;

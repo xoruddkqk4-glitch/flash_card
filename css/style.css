@@ -2931,12 +2931,56 @@ kbd {
   margin-bottom: 0;
 }
 
-.print-mode-group,
+.print-mode-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
 .print-flip-group,
 .print-col-group,
 .print-density-group {
   display: flex;
   width: 100%;
+}
+
+.print-practice-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.print-practice-rows-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.print-practice-rows-input {
+  width: 96px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.print-practice-rows-unit {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.print-practice-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.print-practice-presets .pres-preset-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
 }
 
 .print-mode-group .segmented-btn,
@@ -3026,6 +3070,10 @@ kbd {
   margin: 0 auto;
 }
 
+.print-preview-single.is-landscape {
+  max-width: 100%;
+}
+
 .print-preview-sheet-wrap {
   display: flex;
   flex-direction: column;
@@ -3053,6 +3101,11 @@ kbd {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
+}
+
+.print-preview-sheet.is-landscape {
+  aspect-ratio: 297 / 210;
+  padding: 4% 3.5%;
 }
 
 .print-preview-empty {
@@ -3389,10 +3442,133 @@ kbd {
 }
 
 /* =========================================================
+   연습용(빈칸8개) A4 가로 레이아웃
+   ========================================================= */
+.print-practice-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+}
+
+.print-page.is-preview .print-practice-header {
+  margin-bottom: 1.8cqw;
+}
+
+.print-page.is-print-output .print-practice-header {
+  margin-bottom: 4.5mm;
+}
+
+.print-practice-title {
+  font-weight: 700;
+  color: #111111;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.print-page.is-preview .print-practice-title {
+  font-size: 2.6cqw;
+}
+
+.print-page.is-print-output .print-practice-title {
+  font-size: 14pt;
+}
+
+.print-practice-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.print-practice-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: repeat(var(--practice-cols, 9), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--practice-rows, 10), minmax(0, 1fr));
+  background: #ffffff;
+  border-top: 0.6pt solid #222222;
+  border-left: 0.6pt solid #222222;
+}
+
+.print-practice-cell {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #ffffff;
+  border-right: 0.6pt solid #222222;
+  border-bottom: 0.6pt solid #222222;
+}
+
+.print-page.is-preview .print-practice-grid {
+  border-top: 1px solid #333333;
+  border-left: 1px solid #333333;
+}
+
+.print-page.is-preview .print-practice-cell {
+  border-right: 1px solid #333333;
+  border-bottom: 1px solid #333333;
+}
+
+.print-practice-cell.is-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.print-page.is-preview .print-practice-cell.is-prompt {
+  padding: 0.35cqw 0.5cqw;
+}
+
+.print-page.is-print-output .print-practice-cell.is-prompt {
+  padding: 1.2mm 1.6mm;
+}
+
+/* 행 밀도별 기본 글자 크기 (미리보기 cqw) */
+.print-page.is-preview .print-practice-grid.p-prac-rows-lg { font-size: 1.65cqw; }
+.print-page.is-preview .print-practice-grid.p-prac-rows-md { font-size: 1.45cqw; }
+.print-page.is-preview .print-practice-grid.p-prac-rows-sm { font-size: 1.18cqw; }
+.print-page.is-preview .print-practice-grid.p-prac-rows-xs { font-size: 0.95cqw; }
+
+/* 행 밀도별 기본 글자 크기 (실제 A4 가로 인쇄 pt) */
+.print-page.is-print-output .print-practice-grid.p-prac-rows-lg { font-size: 10.5pt; }
+.print-page.is-print-output .print-practice-grid.p-prac-rows-md { font-size: 9.5pt; }
+.print-page.is-print-output .print-practice-grid.p-prac-rows-sm { font-size: 8pt; }
+.print-page.is-print-output .print-practice-grid.p-prac-rows-xs { font-size: 6.8pt; }
+
+.print-practice-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: center;
+  color: #111111;
+  font-weight: 500;
+  line-height: 1.24;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.print-practice-text.p-prac-txt-md { font-size: 1em; }
+.print-practice-text.p-prac-txt-sm { font-size: 0.88em; }
+.print-practice-text.p-prac-txt-xs { font-size: 0.76em; }
+
+/* =========================================================
    A4 인쇄 / PDF 저장 미디어 쿼리
    ========================================================= */
 @page {
   size: A4 portrait;
+  margin: 10mm;
+}
+
+@page print-landscape {
+  size: A4 landscape;
   margin: 10mm;
 }
 
@@ -3436,6 +3612,19 @@ kbd {
   #print-root .print-page:last-child {
     page-break-after: auto;
     break-after: auto;
+  }
+
+  #print-root[data-orientation="landscape"] {
+    width: 277mm;
+  }
+
+  #print-root[data-orientation="landscape"] .print-page {
+    width: 277mm;
+    height: 187mm;
+  }
+
+  #print-root .print-page-practice {
+    page: print-landscape;
   }
 }
 
