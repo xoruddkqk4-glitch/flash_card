@@ -930,6 +930,166 @@
   }
 
   /**
+   * 짝 맞추기 연속 보충(Non-Pairing Continuous Refill) 상태 생성
+   * - pendingA / pendingB 대기 버퍼로 보드의 A/B 균형과 무교착(최소 8쌍 매칭 가능) 불변식을 유지
+   */
+  function createMatchRefillState(queue, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    return {
+      queue: Array.isArray(queue) ? queue : [],
+      pendingA: [],
+      pendingB: [],
+      nextSide: 'a',
+      targetPending: Math.max(1, Math.min(4, Math.floor(Number(opts.targetPending) || 2))),
+      tileSeq: 0
+    };
+  }
+
+  function makeRefillTile(card, sideRole, sideIndex, sideCount, seq) {
+    const sides = getCardSides(card, sideCount);
+    return {
+      tileId: card.id + '_' + sideRole + '_r' + seq,
+      cardId: card.id,
+      sideRole: sideRole,
+      text: sides[sideIndex]
+    };
+  }
+
+  function ensureQueueHasMissing(queue, eligible) {
+    const inQueueIds = new Set();
+    for (let i = 0; i < queue.length; i++) {
+      inQueueIds.add(queue[i].id);
+    }
+    const missing = eligible.filter(function (c) {
+      return !inQueueIds.has(c.id);
+    });
+    if (missing.length > 0) {
+      const shuffled = shuffleArray(missing);
+      for (let i = 0; i < shuffled.length; i++) {
+        queue.push(shuffled[i]);
+      }
+    } else if (queue.length === 0) {
+      const shuffled = shuffleArray(eligible);
+      for (let i = 0; i < shuffled.length; i++) {
+        queue.push(shuffled[i]);
+      }
+    }
+  }
+
+  function popNextCardFromQueue(queue, eligible, mustNotBeId, avoidIds, justMatchedCardId) {
+    function tryPick(predicate) {
+      for (let i = 0; i < queue.length; i++) {
+        if (predicate(queue[i])) {
+          return queue.splice(i, 1)[0];
+        }
+      }
+      if (eligible.some(predicate)) {
+        ensureQueueHasMissing(queue, eligible);
+        for (let i = 0; i < queue.length; i++) {
+          if (predicate(queue[i])) {
+            return queue.splice(i, 1)[0];
+          }
+        }
+      }
+      return null;
+    }
+
+    // Tier 1: 보드에 보이지 않고 방금 맞춘 카드도 아닌 신선한 카드
+    let picked = tryPick(function (c) {
+      return c.id !== mustNotBeId && c.id !== justMatchedCardId && (!avoidIds || !avoidIds.has(c.id));
+    });
+    if (picked) return picked;
+
+    // Tier 2: 방금 맞춘 카드와 짝 금지 카드만 제외 (소규모 덱)
+    picked = tryPick(function (c) {
+      return c.id !== mustNotBeId && c.id !== justMatchedCardId;
+    });
+    if (picked) return picked;
+
+    // Tier 3: 필수 안전장치 (2장 덱 포함 항상 성공)
+    picked = tryPick(function (c) {
+      return c.id !== mustNotBeId;
+    });
+    return picked;
+  }
+
+  function popPendingTile(pendingList, justMatchedCardId) {
+    let idx = -1;
+    for (let i = 0; i < pendingList.length; i++) {
+      if (pendingList[i].cardId !== justMatchedCardId) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) idx = 0;
+    return pendingList.splice(idx, 1)[0];
+  }
+
+  /**
+   * 맞춰진 2칸에 채워 넣을 새 타일 2장을 반환 (서로 절대 짝이 아님, 항상 A 1장 + B 1장)
+   */
+  function drawMatchRefillTiles(deck, poolCards, refillState, options) {
+    if (!deck || !Array.isArray(poolCards) || !refillState) return null;
+    const opts = options && typeof options === 'object' ? options : {};
+    const sideCount = deck.sideCount || 2;
+    const fromSide = Math.max(0, Math.min(sideCount - 1, Number(opts.fromSide) || 0));
+    let toSide = Number.isFinite(Number(opts.toSide)) ? Math.max(0, Math.min(sideCount - 1, Number(opts.toSide))) : Math.min(1, sideCount - 1);
+    if (toSide === fromSide) toSide = fromSide === 0 ? 1 : 0;
+
+    const eligible = poolCards.filter(function (c) {
+      const sides = getCardSides(c, sideCount);
+      return sides[fromSide].trim() !== '' && sides[toSide].trim() !== '';
+    });
+    if (eligible.length < 2) return null;
+
+    const justMatched = opts.justMatchedCardId || '';
+    const avoidIds = new Set(opts.boardCardIds || []);
+
+    // Ramp-up phase: 대기 버퍼(pendingA, pendingB)를 targetPending까지 채움
+    if (refillState.pendingA.length < refillState.targetPending && refillState.pendingB.length < refillState.targetPending) {
+      const card1 = popNextCardFromQueue(refillState.queue, eligible, '', avoidIds, justMatched);
+      if (!card1) return null;
+      avoidIds.add(card1.id);
+      const card2 = popNextCardFromQueue(refillState.queue, eligible, card1.id, avoidIds, justMatched);
+      if (!card2) return null;
+
+      const tileA = makeRefillTile(card1, 'a', fromSide, sideCount, ++refillState.tileSeq);
+      const pendB = makeRefillTile(card1, 'b', toSide, sideCount, ++refillState.tileSeq);
+      const tileB = makeRefillTile(card2, 'b', toSide, sideCount, ++refillState.tileSeq);
+      const pendA = makeRefillTile(card2, 'a', fromSide, sideCount, ++refillState.tileSeq);
+
+      refillState.pendingB.push(pendB);
+      refillState.pendingA.push(pendA);
+      return Math.random() < 0.5 ? [tileA, tileB] : [tileB, tileA];
+    }
+
+    // Steady-state phase: A/B 교대 방출 + 새 반대쪽 반쪽 적재
+    let side = refillState.nextSide === 'b' ? 'b' : 'a';
+    refillState.nextSide = side === 'a' ? 'b' : 'a';
+
+    if (side === 'a' && refillState.pendingA.length === 0) side = 'b';
+    else if (side === 'b' && refillState.pendingB.length === 0) side = 'a';
+
+    if (side === 'a') {
+      const fromPending = popPendingTile(refillState.pendingA, justMatched);
+      const newCard = popNextCardFromQueue(refillState.queue, eligible, fromPending.cardId, avoidIds, justMatched);
+      if (!newCard) return null;
+      const tileNewB = makeRefillTile(newCard, 'b', toSide, sideCount, ++refillState.tileSeq);
+      const pendNewA = makeRefillTile(newCard, 'a', fromSide, sideCount, ++refillState.tileSeq);
+      refillState.pendingA.push(pendNewA);
+      return Math.random() < 0.5 ? [fromPending, tileNewB] : [tileNewB, fromPending];
+    } else {
+      const fromPending = popPendingTile(refillState.pendingB, justMatched);
+      const newCard = popNextCardFromQueue(refillState.queue, eligible, fromPending.cardId, avoidIds, justMatched);
+      if (!newCard) return null;
+      const tileNewA = makeRefillTile(newCard, 'a', fromSide, sideCount, ++refillState.tileSeq);
+      const pendNewB = makeRefillTile(newCard, 'b', toSide, sideCount, ++refillState.tileSeq);
+      refillState.pendingB.push(pendNewB);
+      return Math.random() < 0.5 ? [fromPending, tileNewA] : [tileNewA, fromPending];
+    }
+  }
+
+  /**
    * 테스트 오답 시 자동으로 해당 카드를 북마크(card.bookmarked = true)에 저장합니다.
    */
   function applyTestWrongBookmark(deck, cardId) {
@@ -962,6 +1122,8 @@
     generateClozeQuestions: generateClozeQuestions,
     generateTestQuestions: generateTestQuestions,
     buildMatchTiles: buildMatchTiles,
+    createMatchRefillState: createMatchRefillState,
+    drawMatchRefillTiles: drawMatchRefillTiles,
     applyTestWrongBookmark: applyTestWrongBookmark
   };
 

@@ -52,10 +52,13 @@
     pairs: 0,
     boardPairs: 10,
     goalPairs: 10,
-    boardMatchedCount: 0,
     matchedCount: 0,
     cardQueue: [],
     poolCards: [],
+    refillState: null,
+    refillTimers: [],
+    mismatchTimer: null,
+    generation: 0,
     selectedIndex: -1,
     locked: false,
     mistakes: 0,
@@ -2119,6 +2122,11 @@
     return (Math.max(0, Number(ms) || 0) / 1000).toFixed(1) + '초';
   }
 
+  function removeMatchRefillTimer(id) {
+    const idx = matchGame.refillTimers.indexOf(id);
+    if (idx !== -1) matchGame.refillTimers.splice(idx, 1);
+  }
+
   function stopMatchTimer() {
     if (matchGame.rafId !== null) {
       cancelAnimationFrame(matchGame.rafId);
@@ -2127,6 +2135,16 @@
     if (matchGame.penaltyTimer) {
       clearTimeout(matchGame.penaltyTimer);
       matchGame.penaltyTimer = null;
+    }
+    if (matchGame.mismatchTimer) {
+      clearTimeout(matchGame.mismatchTimer);
+      matchGame.mismatchTimer = null;
+    }
+    if (matchGame.refillTimers.length > 0) {
+      matchGame.refillTimers.forEach(function (tid) {
+        clearTimeout(tid);
+      });
+      matchGame.refillTimers = [];
     }
   }
 
@@ -2625,6 +2643,23 @@
     matchGame.rafId = requestAnimationFrame(tick);
   }
 
+  function updateMatchTileElement(idx) {
+    if (dom['match-matched-count']) {
+      dom['match-matched-count'].textContent = String(matchGame.matchedCount);
+    }
+    const board = dom['match-board'];
+    if (!board) return;
+    const btn = board.children[idx];
+    const tile = matchGame.tiles[idx];
+    if (!btn || !tile) return;
+    const inactive = Boolean(tile.matched || tile.refilling);
+    btn.textContent = tile.text;
+    btn.disabled = inactive;
+    btn.classList.toggle('is-matched', inactive);
+    btn.classList.toggle('is-selected', idx === matchGame.selectedIndex && !inactive);
+    btn.classList.toggle('is-entering', Boolean(tile.entering));
+  }
+
   function renderMatchBoard() {
     const board = dom['match-board'];
     board.innerHTML = '';
@@ -2633,12 +2668,14 @@
     }
 
     matchGame.tiles.forEach(function (tile, idx) {
+      const inactive = Boolean(tile.matched || tile.refilling);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'match-tile'
-        + (tile.matched ? ' is-matched' : '')
-        + (idx === matchGame.selectedIndex ? ' is-selected' : '');
-      btn.disabled = Boolean(tile.matched);
+        + (inactive ? ' is-matched' : '')
+        + (idx === matchGame.selectedIndex && !inactive ? ' is-selected' : '')
+        + (tile.entering ? ' is-entering' : '');
+      btn.disabled = inactive;
       btn.textContent = tile.text;
       btn.setAttribute('data-tile-index', String(idx));
       btn.addEventListener('click', function () {
@@ -2656,11 +2693,11 @@
       queue: matchGame.cardQueue
     });
     matchGame.tiles = result.tiles.map(function (t) {
-      return Object.assign({}, t, { matched: false });
+      return Object.assign({}, t, { matched: false, refilling: false, entering: false });
     });
+    matchGame.refillState = Quiz.createMatchRefillState(matchGame.cardQueue, { targetPending: 2 });
     matchGame.boardPairs = result.boardPairs;
     matchGame.pairs = result.boardPairs;
-    matchGame.boardMatchedCount = 0;
     matchGame.selectedIndex = -1;
   }
 
@@ -2674,6 +2711,7 @@
 
     TTS.stop();
     stopMatchTimer();
+    matchGame.generation++;
     quizSession = null;
 
     const quizCfg = Storage.sanitizeQuizSettings(state.settings.quiz);
@@ -2736,42 +2774,99 @@
   function handleMatchTileClick(idx) {
     if (!matchGame.active || matchGame.finished || matchGame.locked) return;
     const tile = matchGame.tiles[idx];
-    if (!tile || tile.matched) return;
+    if (!tile || tile.matched || tile.refilling) return;
 
     if (matchGame.selectedIndex === idx) {
       matchGame.selectedIndex = -1;
-      renderMatchBoard();
+      updateMatchTileElement(idx);
       return;
     }
 
     if (matchGame.selectedIndex === -1) {
       matchGame.selectedIndex = idx;
-      renderMatchBoard();
+      updateMatchTileElement(idx);
       return;
     }
 
     const firstIdx = matchGame.selectedIndex;
     const firstTile = matchGame.tiles[firstIdx];
+    if (!firstTile || firstTile.matched || firstTile.refilling) {
+      matchGame.selectedIndex = idx;
+      updateMatchTileElement(idx);
+      return;
+    }
+
     if (firstTile.cardId === tile.cardId && firstTile.sideRole !== tile.sideRole) {
-      firstTile.matched = true;
-      tile.matched = true;
+      const matchedCardId = firstTile.cardId;
       matchGame.selectedIndex = -1;
       matchGame.matchedCount++;
-      matchGame.boardMatchedCount++;
-      renderMatchBoard();
 
       if (matchGame.matchedCount >= matchGame.goalPairs) {
+        firstTile.matched = true;
+        tile.matched = true;
+        updateMatchTileElement(firstIdx);
+        updateMatchTileElement(idx);
         finishMatchGame();
-      } else if (matchGame.boardMatchedCount >= matchGame.boardPairs) {
-        const deck = Storage.getActiveDeck(state);
-        matchGame.locked = true;
-        setTimeout(function () {
-          if (!matchGame.active || matchGame.finished || !deck) return;
-          dealNextMatchBoard(deck);
-          matchGame.locked = false;
-          renderMatchBoard();
-        }, 220);
+        return;
       }
+
+      // 맞춰진 2칸만 잠깐 비활성화하고 다른 18칸은 막지 않은 채 새 카드(비짝)로 채움
+      firstTile.refilling = true;
+      firstTile.entering = false;
+      tile.refilling = true;
+      tile.entering = false;
+      updateMatchTileElement(firstIdx);
+      updateMatchTileElement(idx);
+
+      const boardCardIds = new Set();
+      matchGame.tiles.forEach(function (t) {
+        if (!t.matched && !t.refilling) boardCardIds.add(t.cardId);
+      });
+
+      const deck = Storage.getActiveDeck(state);
+      const replacements = deck && matchGame.refillState
+        ? Quiz.drawMatchRefillTiles(deck, matchGame.poolCards, matchGame.refillState, {
+          fromSide: matchGame.fromSide,
+          toSide: matchGame.toSide,
+          justMatchedCardId: matchedCardId,
+          boardCardIds: boardCardIds
+        })
+        : null;
+
+      const gen = matchGame.generation;
+      const refillTid = setTimeout(function () {
+        removeMatchRefillTimer(refillTid);
+        if (!matchGame.active || matchGame.finished || gen !== matchGame.generation) return;
+        if (!replacements || replacements.length < 2) return;
+
+        matchGame.tiles[firstIdx] = Object.assign({}, replacements[0], {
+          matched: false,
+          refilling: false,
+          entering: true
+        });
+        matchGame.tiles[idx] = Object.assign({}, replacements[1], {
+          matched: false,
+          refilling: false,
+          entering: true
+        });
+        updateMatchTileElement(firstIdx);
+        updateMatchTileElement(idx);
+
+        const enterTid = setTimeout(function () {
+          removeMatchRefillTimer(enterTid);
+          if (!matchGame.active || matchGame.finished || gen !== matchGame.generation) return;
+          if (matchGame.tiles[firstIdx] && matchGame.tiles[firstIdx].tileId === replacements[0].tileId) {
+            matchGame.tiles[firstIdx].entering = false;
+            updateMatchTileElement(firstIdx);
+          }
+          if (matchGame.tiles[idx] && matchGame.tiles[idx].tileId === replacements[1].tileId) {
+            matchGame.tiles[idx].entering = false;
+            updateMatchTileElement(idx);
+          }
+        }, 240);
+        matchGame.refillTimers.push(enterTid);
+      }, 180);
+      matchGame.refillTimers.push(refillTid);
       return;
     }
 
@@ -2792,10 +2887,17 @@
     if (tileEls[firstIdx]) tileEls[firstIdx].classList.add('is-mismatch');
     if (tileEls[idx]) tileEls[idx].classList.add('is-mismatch');
 
-    setTimeout(function () {
+    const gen = matchGame.generation;
+    if (matchGame.mismatchTimer) clearTimeout(matchGame.mismatchTimer);
+    matchGame.mismatchTimer = setTimeout(function () {
+      matchGame.mismatchTimer = null;
+      if (!matchGame.active || matchGame.finished || gen !== matchGame.generation) return;
+      if (tileEls[firstIdx]) tileEls[firstIdx].classList.remove('is-mismatch');
+      if (tileEls[idx]) tileEls[idx].classList.remove('is-mismatch');
       matchGame.selectedIndex = -1;
       matchGame.locked = false;
-      renderMatchBoard();
+      updateMatchTileElement(firstIdx);
+      updateMatchTileElement(idx);
     }, 380);
   }
 

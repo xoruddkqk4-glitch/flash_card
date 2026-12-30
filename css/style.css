@@ -4714,7 +4714,24 @@ kbd {
   border-color: var(--card-border-known);
   color: var(--color-known);
   opacity: 0.25;
+  transform: scale(0.95);
   pointer-events: none;
+}
+
+.match-tile.is-entering {
+  animation: matchTileEnter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes matchTileEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+    border-color: var(--accent-front);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .match-tile.is-mismatch {
