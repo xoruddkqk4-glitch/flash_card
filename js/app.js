@@ -58,6 +58,7 @@
     refillState: null,
     refillTimers: [],
     mismatchTimer: null,
+    mismatchIndices: [],
     generation: 0,
     selectedIndex: -1,
     locked: false,
@@ -2140,6 +2141,7 @@
       clearTimeout(matchGame.mismatchTimer);
       matchGame.mismatchTimer = null;
     }
+    matchGame.mismatchIndices = [];
     if (matchGame.refillTimers.length > 0) {
       matchGame.refillTimers.forEach(function (tid) {
         clearTimeout(tid);
@@ -2658,6 +2660,7 @@
     btn.classList.toggle('is-matched', inactive);
     btn.classList.toggle('is-selected', idx === matchGame.selectedIndex && !inactive);
     btn.classList.toggle('is-entering', Boolean(tile.entering));
+    btn.classList.toggle('is-swapped', Boolean(tile.swapped));
   }
 
   function renderMatchBoard() {
@@ -2674,7 +2677,8 @@
       btn.className = 'match-tile'
         + (inactive ? ' is-matched' : '')
         + (idx === matchGame.selectedIndex && !inactive ? ' is-selected' : '')
-        + (tile.entering ? ' is-entering' : '');
+        + (tile.entering ? ' is-entering' : '')
+        + (tile.swapped ? ' is-swapped' : '');
       btn.disabled = inactive;
       btn.textContent = tile.text;
       btn.setAttribute('data-tile-index', String(idx));
@@ -2693,9 +2697,9 @@
       queue: matchGame.cardQueue
     });
     matchGame.tiles = result.tiles.map(function (t) {
-      return Object.assign({}, t, { matched: false, refilling: false, entering: false });
+      return Object.assign({}, t, { matched: false, refilling: false, entering: false, swapped: false });
     });
-    matchGame.refillState = Quiz.createMatchRefillState(matchGame.cardQueue, { targetPending: 2 });
+    matchGame.refillState = Quiz.createMatchRefillState(matchGame.cardQueue);
     matchGame.boardPairs = result.boardPairs;
     matchGame.pairs = result.boardPairs;
     matchGame.selectedIndex = -1;
@@ -2810,58 +2814,78 @@
         return;
       }
 
-      // 맞춰진 2칸만 잠깐 비활성화하고 다른 18칸은 막지 않은 채 새 카드(비짝)로 채움
+      // 맞춰진 2칸만 잠깐 비활성화하고 180ms 시점의 보드 기준으로 짝 없는 카드 0장(1칸 맞교환) 비짝 보충 수행
       firstTile.refilling = true;
       firstTile.entering = false;
+      firstTile.swapped = false;
       tile.refilling = true;
       tile.entering = false;
+      tile.swapped = false;
       updateMatchTileElement(firstIdx);
       updateMatchTileElement(idx);
-
-      const boardCardIds = new Set();
-      matchGame.tiles.forEach(function (t) {
-        if (!t.matched && !t.refilling) boardCardIds.add(t.cardId);
-      });
-
-      const deck = Storage.getActiveDeck(state);
-      const replacements = deck && matchGame.refillState
-        ? Quiz.drawMatchRefillTiles(deck, matchGame.poolCards, matchGame.refillState, {
-          fromSide: matchGame.fromSide,
-          toSide: matchGame.toSide,
-          justMatchedCardId: matchedCardId,
-          boardCardIds: boardCardIds
-        })
-        : null;
 
       const gen = matchGame.generation;
       const refillTid = setTimeout(function () {
         removeMatchRefillTimer(refillTid);
         if (!matchGame.active || matchGame.finished || gen !== matchGame.generation) return;
-        if (!replacements || replacements.length < 2) return;
 
-        matchGame.tiles[firstIdx] = Object.assign({}, replacements[0], {
+        const excludedIndices = new Set(matchGame.mismatchIndices);
+        if (matchGame.selectedIndex >= 0) excludedIndices.add(matchGame.selectedIndex);
+
+        const deck = Storage.getActiveDeck(state);
+        const refill = deck && matchGame.refillState
+          ? Quiz.drawMatchRefillTiles(deck, matchGame.poolCards, matchGame.refillState, {
+            fromSide: matchGame.fromSide,
+            toSide: matchGame.toSide,
+            tiles: matchGame.tiles,
+            slot1: firstIdx,
+            slot2: idx,
+            justMatchedCardId: matchedCardId,
+            excludedIndices: excludedIndices
+          })
+          : null;
+        if (!refill) return;
+
+        matchGame.tiles[firstIdx] = Object.assign({}, refill.slot1Tile, {
           matched: false,
           refilling: false,
-          entering: true
+          entering: true,
+          swapped: false
         });
-        matchGame.tiles[idx] = Object.assign({}, replacements[1], {
+        matchGame.tiles[idx] = Object.assign({}, refill.slot2Tile, {
           matched: false,
           refilling: false,
-          entering: true
+          entering: true,
+          swapped: false
         });
         updateMatchTileElement(firstIdx);
         updateMatchTileElement(idx);
 
+        const swapIdx = refill.swapIndex;
+        if (swapIdx >= 0 && refill.swapTile) {
+          matchGame.tiles[swapIdx] = Object.assign({}, refill.swapTile, {
+            matched: false,
+            refilling: false,
+            entering: false,
+            swapped: true
+          });
+          updateMatchTileElement(swapIdx);
+        }
+
         const enterTid = setTimeout(function () {
           removeMatchRefillTimer(enterTid);
           if (!matchGame.active || matchGame.finished || gen !== matchGame.generation) return;
-          if (matchGame.tiles[firstIdx] && matchGame.tiles[firstIdx].tileId === replacements[0].tileId) {
+          if (matchGame.tiles[firstIdx] && matchGame.tiles[firstIdx].tileId === refill.slot1Tile.tileId) {
             matchGame.tiles[firstIdx].entering = false;
             updateMatchTileElement(firstIdx);
           }
-          if (matchGame.tiles[idx] && matchGame.tiles[idx].tileId === replacements[1].tileId) {
+          if (matchGame.tiles[idx] && matchGame.tiles[idx].tileId === refill.slot2Tile.tileId) {
             matchGame.tiles[idx].entering = false;
             updateMatchTileElement(idx);
+          }
+          if (swapIdx >= 0 && refill.swapTile && matchGame.tiles[swapIdx] && matchGame.tiles[swapIdx].tileId === refill.swapTile.tileId) {
+            matchGame.tiles[swapIdx].swapped = false;
+            updateMatchTileElement(swapIdx);
           }
         }, 240);
         matchGame.refillTimers.push(enterTid);
@@ -2888,12 +2912,14 @@
     if (tileEls[idx]) tileEls[idx].classList.add('is-mismatch');
 
     const gen = matchGame.generation;
+    matchGame.mismatchIndices = [firstIdx, idx];
     if (matchGame.mismatchTimer) clearTimeout(matchGame.mismatchTimer);
     matchGame.mismatchTimer = setTimeout(function () {
       matchGame.mismatchTimer = null;
       if (!matchGame.active || matchGame.finished || gen !== matchGame.generation) return;
       if (tileEls[firstIdx]) tileEls[firstIdx].classList.remove('is-mismatch');
       if (tileEls[idx]) tileEls[idx].classList.remove('is-mismatch');
+      matchGame.mismatchIndices = [];
       matchGame.selectedIndex = -1;
       matchGame.locked = false;
       updateMatchTileElement(firstIdx);
