@@ -149,3 +149,7 @@
 ## [2026-12-30 10:07] 업데이트 이력 (Commit ID: 606a7fa)
 - **수정 내용**: 짝 맞추기 맞춰진 카드 위치 비짝 연속 보충 구현 (`js/quiz.js`, `js/app.js`, `css/style.css`) — `pendingA`/`pendingB` 대기 버퍼 기반 `createMatchRefillState`·`drawMatchRefillTiles` 도입으로 맞춰진 2칸에 서로 짝이 아닌 새 카드 2장(A면 1장 + B면 1장)을 즉시 보충, 보드 항상 20칸(10 A + 10 B)·최소 8쌍 매칭 가능 무교착 불변식 및 3단계 신선도 우선 추출·큐 크기 상한 유지, `updateMatchTileElement` 제자리 DOM 갱신 및 비차단 180ms 교체(`refilling`)·진입 애니메이션(`.is-entering` / `matchTileEnter`)·세대 번호(`generation`) 및 타이머 일괄 정리 적용
 - **검증 결과**: `node --check js/quiz.js`, `node --check js/app.js` 구문 오류 0건, Node.js 시뮬레이션(덱 크기 `2`~`50` × 10회 × 60쌍 = 총 100게임 / 6,000스텝) 통과 — 비짝 보충 100%(짝 보충 0건), 매칭 가능 짝 ≥ 8쌍, A/B 균형, 다중 집합 불변식, 큐 크기 상한 및 신선도 추출 확인
+
+## [2026-12-30 10:47] 업데이트 이력 (Commit ID: 1a0e36a)
+- **수정 내용**: 짝 맞추기 짝 없는 카드 0장 방식(완전한 10쌍 유지 + 1칸 맞교환 비짝 보충)으로 전환 (`js/quiz.js`, `js/app.js`, `css/style.css`) — 기존 `pendingA`/`pendingB` 대기 버퍼(미아 4장)를 제거하고 `drawMatchRefillTiles`를 새 카드 1쌍 + 보드 활성 타일 1장 맞교환 방식으로 변경하여 보드 20장이 항상 완전한 10쌍(A 10 + B 10, 짝 없는 카드 0장)과 맞춰진 2칸 비짝 배치를 동시에 유지, 180ms 보충 시점 원자적 계산으로 선택 중(`selectedIndex`)·오답 흔들림(`mismatchIndices`)·동시 보충(`refilling`) 타일 충돌 차단 및 맞교환 전용 잔잔한 페이드(`.is-swapped` / `matchTileSwap`) 적용
+- **검증 결과**: `node --check js/quiz.js`, `node --check js/app.js` 구문 오류 0건, Node.js 시뮬레이션(덱 크기 `2`~`50` × 10회 × 60쌍 = 총 100게임 / 6,000스텝 + 동시 제외/20장 30연속 신선도 테스트) 통과 — 항상 10쌍(짝 없는 카드 0장), 비짝 보충 100%, A/B=10/10, 큐 크기 상한 및 `freshCount=30/30` 확인
