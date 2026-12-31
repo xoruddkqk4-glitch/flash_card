@@ -180,3 +180,7 @@
 ## [2026-12-31 15:11] 업데이트 이력 (Commit ID: 5e1fa72)
 - **수정 내용**: 사이드바 렌더링 및 '클라우드에서 불러오기' 중단 오류 수정 (`js/app.js`) — 커밋 `51d1f72` 리팩토링 과정에서 `createSidebarDeckItem()` 내부에서 누락된 `titleRow`(`.deck-item-title-row`)·`nameEl`(`.deck-item-name`)·`ovBadge`(`.deck-override-badge`) 생성 코드를 복구하여 `ReferenceError: titleRow is not defined` 오류 해소
 - **검증 결과**: `node --check js/app.js` 구문 오류 0건, Node.js CLI 모의 실행 검증 통과(`SYNC_ROUNDTRIP_OK`: `Sync.buildPayload`→`parseRemotePayload`→`mergeRemoteDecks`, `SIDEBAR_AND_POPOVER_RUNTIME_OK`: `createSidebarDeckItem`·`createPassLightTable`·`#pass-light-popover` 클릭 열기/고정·토글 닫기) 및 `index.html` DOM ID 378종 누락 없음(`Missing DOM IDs: []`) 확인
+
+## [2026-12-31 15:17] 업데이트 이력 (Commit ID: 133435a)
+- **수정 내용**: 그린 계열 테마 팔레트 전면 적용 (`css/style.css`) — `:root`에 `--color-bg: #F7FAF7`, `--color-surface: #E7F3E8`, `--color-text: #133020`, `--color-primary: #2F855A`, `--color-accent: #86C79B` 5종 토큰 선언 및 전체 시맨틱 변수(`--bg-*`, `--border-*`, `--text-*`, `--accent-*`, `--cloze-*`, `--shadow-*`) 매핑, `[data-theme="dark"]` 포레스트 그린 다크 팔레트(`#0E1A14`·`#15251D`·`#EAF4EC`·`#52B788`·`#86C79B`, 활성 버튼·배지 `#2F855A` WCAG AA 대비 확보) 통일 및 잔여 하드코딩 블루 색상(`rgba(47, 75, 196, 0.25)`, `#3652cc`, `#6885ff`, `#1d4ed8`/`#eff6ff`) 전부 교체
+- **검증 결과**: `css/style.css` 중괄호 균형(`open=875 close=875`), 요청 `:root` 변수 5종 반영(`True`), 기존 블루 포인트 잔여 0건(`LEFTOVER_BLUE_COUNT=0`) 및 WCAG AA(4.5:1+) 명도 대비 확인
