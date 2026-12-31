@@ -184,3 +184,7 @@
 ## [2026-12-31 15:17] 업데이트 이력 (Commit ID: 133435a)
 - **수정 내용**: 그린 계열 테마 팔레트 전면 적용 (`css/style.css`) — `:root`에 `--color-bg: #F7FAF7`, `--color-surface: #E7F3E8`, `--color-text: #133020`, `--color-primary: #2F855A`, `--color-accent: #86C79B` 5종 토큰 선언 및 전체 시맨틱 변수(`--bg-*`, `--border-*`, `--text-*`, `--accent-*`, `--cloze-*`, `--shadow-*`) 매핑, `[data-theme="dark"]` 포레스트 그린 다크 팔레트(`#0E1A14`·`#15251D`·`#EAF4EC`·`#52B788`·`#86C79B`, 활성 버튼·배지 `#2F855A` WCAG AA 대비 확보) 통일 및 잔여 하드코딩 블루 색상(`rgba(47, 75, 196, 0.25)`, `#3652cc`, `#6885ff`, `#1d4ed8`/`#eff6ff`) 전부 교체
 - **검증 결과**: `css/style.css` 중괄호 균형(`open=875 close=875`), 요청 `:root` 변수 5종 반영(`True`), 기존 블루 포인트 잔여 0건(`LEFTOVER_BLUE_COUNT=0`) 및 WCAG AA(4.5:1+) 명도 대비 확인
+
+## [2026-12-31 15:31] 업데이트 이력 (Commit ID: a089e86)
+- **수정 내용**: 사이드바 덱 호버 액션 박스 제거 및 상단 제목 옆 현재 덱 관리 버튼 배치 (`index.html`, `js/app.js`, `css/style.css`) — 좌측 사이드바 각 덱 항목의 `.deck-item-actions`(`▲`·`▼`·`📦`·`✎`·`🗑` 호버 팝업)를 제거해 제목 가림 및 중복 노출을 해소(순서·폴더·보관함 이동은 드래그 앤 드롭 유지), 상단 `#active-deck-title` 우측에 `#active-deck-actions`(`#btn-active-deck-archive` `📦`/`↩` 동적 토글 · `#btn-active-deck-edit` `✎` · `#btn-active-deck-delete` `🗑`) 추가 및 `renderAll()`·`bindEvents()` 연동, 빈 Archives 안내 문구 및 모바일 반응형 버튼 크기(`34×34px`) 정리
+- **검증 결과**: `node --check js/app.js` 구문 오류 0건(`JS_SYNTAX_OK`), `index.html`↔`js/app.js` DOM ID 382종 100% 일치(`DOM_IDS_OK count=382`), `.deck-item-actions` 잔여 0건(`NO_DECK_ITEM_ACTIONS_OK`), `css/style.css` 중괄호 균형(`869/869`) 및 `createSidebarDeckItem` 모의 DOM 실행 통과(`SIDEBAR_DECK_ITEM_OK children=2`) 확인
