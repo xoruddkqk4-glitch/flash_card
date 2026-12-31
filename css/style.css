@@ -449,7 +449,7 @@ select:focus-visible {
 
 .deck-tree-toggle {
   width: 18px;
-  min-height: 28px;
+  min-height: 22px;
   padding: 0;
   background: none;
   border: none;
@@ -471,9 +471,9 @@ select:focus-visible {
 .deck-item {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 5px;
-  padding: 8px 8px;
+  padding: 6px 8px;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
@@ -514,15 +514,29 @@ select:focus-visible {
   gap: 6px;
   width: 100%;
   min-height: 30px;
-  padding: 5px 8px;
+  padding: 3px 6px 3px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: none;
   text-align: left;
   font-size: 0.8rem;
   color: var(--text-secondary);
-  cursor: pointer;
+  cursor: default;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.deck-set-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 
 .deck-set-item::before {
@@ -637,8 +651,16 @@ select:focus-visible {
   cursor: not-allowed;
 }
 
-.deck-item-select {
+.deck-item-body {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.deck-item-select {
+  width: 100%;
   min-width: 0;
   background: none;
   border: none;
@@ -647,6 +669,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  cursor: pointer;
 }
 
 .deck-item-title-row {
@@ -672,8 +695,8 @@ select:focus-visible {
   border-spacing: 0;
   table-layout: fixed;
   width: 100%;
-  max-width: 176px;
-  margin-top: 4px;
+  max-width: 196px;
+  margin-top: 0;
   border: 1px solid var(--border-color);
   border-radius: 6px;
   overflow: hidden;
@@ -681,7 +704,7 @@ select:focus-visible {
 }
 
 .pass-light-table td {
-  padding: 2px 3px;
+  padding: 0;
   text-align: center;
   vertical-align: middle;
   border-right: 1px solid var(--border-color);
@@ -693,6 +716,37 @@ select:focus-visible {
 
 .pass-light-table td:last-child {
   border-right: none;
+}
+
+.pass-light-btn {
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 3px;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.pass-light-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.pass-light-btn:focus-visible {
+  outline: 2px solid var(--accent-front);
+  outline-offset: -2px;
+}
+
+.pass-light-btn.is-popover-open {
+  background: var(--accent-front-soft);
+  color: var(--accent-front);
 }
 
 .pass-light-cell {
@@ -733,7 +787,72 @@ select:focus-visible {
 }
 
 .pass-light-table.is-compact td {
-  padding: 3px 2px;
+  padding: 0;
+}
+
+.pass-light-table.is-compact .pass-light-btn {
+  padding: 4px 2px;
+}
+
+.pass-light-popover {
+  position: fixed;
+  z-index: 90;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.pass-popover-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.pass-popover-title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pass-popover-status {
+  margin-left: auto;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.pass-popover-status.is-pass {
+  background: var(--color-known-bg);
+  color: var(--color-known);
+}
+
+.pass-popover-status.is-fail {
+  background: var(--color-unknown-bg);
+  color: var(--color-unknown);
+}
+
+.pass-popover-status.is-pending {
+  background: var(--color-bookmark-bg);
+  color: var(--color-bookmark);
+}
+
+.pass-popover-detail {
+  color: var(--text-secondary);
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+.pass-popover-rule {
+  font-size: 0.72rem;
+  color: var(--text-muted);
 }
 
 .pass-result-badge {
@@ -855,19 +974,10 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
-.deck-item-meta {
-  font-size: 0.76rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .deck-item-actions {
   position: absolute;
   right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 4px;
   display: none;
   align-items: center;
   gap: 1px;
@@ -889,7 +999,7 @@ select:focus-visible {
     flex-wrap: wrap;
   }
 
-  .deck-item-select {
+  .deck-item-body {
     min-width: 110px;
   }
 
@@ -909,7 +1019,7 @@ select:focus-visible {
   background: none;
   border: none;
   min-width: 24px;
-  min-height: 28px;
+  min-height: 24px;
   padding: 2px 4px;
   border-radius: var(--radius-sm);
   font-size: 0.78rem;
@@ -2992,7 +3102,7 @@ kbd {
     flex-wrap: wrap;
   }
 
-  .deck-item-select {
+  .deck-item-body {
     min-width: 110px;
   }
 

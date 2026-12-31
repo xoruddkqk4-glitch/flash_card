@@ -35,6 +35,11 @@
   let pendingUndoSnapshot = null;
   let draggedDeckId = null;
   let draggedCardId = null;
+  const passLightPopover = {
+    anchorEl: null,
+    pinned: false,
+    hideTimer: null
+  };
   let justSwiped = false;
   let lastFocusedElement = null;
   let activeModalId = null;
@@ -210,7 +215,7 @@
       'btn-match-play-again', 'btn-match-done-exit',
       'match-history-modal', 'match-history-summary', 'match-history-filter-pairs',
       'match-history-sort', 'match-history-search', 'match-history-table-wrap', 'btn-match-history-clear',
-      'toast', 'toast-message', 'btn-toast-undo'
+      'toast', 'toast-message', 'btn-toast-undo', 'pass-light-popover'
     ];
     ids.forEach(function (id) {
       dom[id] = $(id);
@@ -374,6 +379,7 @@
   }
 
   function closeSidebar() {
+    hidePassLightPopover();
     dom['deck-sidebar'].classList.remove('open');
     dom['sidebar-backdrop'].classList.add('hidden');
   }
@@ -802,21 +808,141 @@
     return criteria[mode].minAccuracy + '% 이상';
   }
 
-  function formatPassCellTooltip(meta, entry, criteria, source) {
-    const statusLabel = entry.status === 'pass' ? '통과' : (entry.status === 'fail' ? '탈락' : '미참여');
+  function buildPassCellInfo(meta, entry, criteria, source) {
+    const status = entry && entry.status ? entry.status : 'pending';
+    const statusLabel = status === 'pass' ? '통과' : (status === 'fail' ? '탈락' : '미참여');
     const sourceLabel = source === 'deck' ? '세트 개별 기준' : '전체 기본 기준';
     let detail = '기록 없음';
-    if (entry.aggregated) {
+    if (entry && entry.aggregated) {
       detail = entry.passCount + '/' + entry.totalSets + ' 세트 통과'
         + (entry.failCount > 0 ? ' · ' + entry.failCount + ' 탈락' : '');
-    } else if (entry.record) {
+    } else if (entry && entry.record) {
       if (meta.key === 'match') {
         detail = formatDurationSec(entry.record.timeMs) + ' (' + formatPerPairSec(entry.record.avgMsPerPair) + ')';
       } else {
         detail = entry.record.accuracy + '% (' + entry.record.correct + '/' + entry.record.total + ')';
       }
     }
-    return meta.label + ': ' + statusLabel + ' · ' + detail + ' (' + sourceLabel + ': ' + formatCriteriaRuleText(meta.key, criteria) + ')';
+    const ruleText = sourceLabel + ': ' + formatCriteriaRuleText(meta.key, criteria);
+    return {
+      label: meta.label,
+      status: status,
+      statusLabel: statusLabel,
+      detail: detail,
+      ruleText: ruleText,
+      tooltip: meta.label + ': ' + statusLabel + ' · ' + detail + ' (' + ruleText + ')'
+    };
+  }
+
+  function formatPassCellTooltip(meta, entry, criteria, source) {
+    return buildPassCellInfo(meta, entry, criteria, source).tooltip;
+  }
+
+  function isPassLightPopoverOpen() {
+    return Boolean(dom['pass-light-popover'] && !dom['pass-light-popover'].classList.contains('hidden'));
+  }
+
+  function clearPassLightPopoverTimer() {
+    if (passLightPopover.hideTimer) {
+      clearTimeout(passLightPopover.hideTimer);
+      passLightPopover.hideTimer = null;
+    }
+  }
+
+  function hidePassLightPopover() {
+    clearPassLightPopoverTimer();
+    if (passLightPopover.anchorEl) {
+      passLightPopover.anchorEl.classList.remove('is-popover-open');
+      passLightPopover.anchorEl.setAttribute('aria-expanded', 'false');
+    }
+    passLightPopover.anchorEl = null;
+    passLightPopover.pinned = false;
+    const pop = dom['pass-light-popover'];
+    if (pop) {
+      pop.classList.add('hidden');
+      pop.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function scheduleHidePassLightPopover() {
+    if (passLightPopover.pinned) return;
+    clearPassLightPopoverTimer();
+    passLightPopover.hideTimer = setTimeout(function () {
+      passLightPopover.hideTimer = null;
+      if (!passLightPopover.pinned) {
+        hidePassLightPopover();
+      }
+    }, 80);
+  }
+
+  function positionPassLightPopover(anchorEl) {
+    const pop = dom['pass-light-popover'];
+    if (!pop || !anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const margin = 8;
+    let left = rect.left + (rect.width - popRect.width) / 2;
+    const maxLeft = Math.max(margin, window.innerWidth - popRect.width - margin);
+    left = Math.min(Math.max(margin, left), maxLeft);
+
+    let top = rect.top - popRect.height - margin;
+    if (top < margin) {
+      top = rect.bottom + margin;
+    }
+    const maxTop = Math.max(margin, window.innerHeight - popRect.height - margin);
+    top = Math.min(Math.max(margin, top), maxTop);
+
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+  }
+
+  function showPassLightPopover(anchorEl, info, pinned) {
+    const pop = dom['pass-light-popover'];
+    if (!pop || !anchorEl || !info) return;
+    clearPassLightPopoverTimer();
+
+    if (passLightPopover.anchorEl && passLightPopover.anchorEl !== anchorEl) {
+      passLightPopover.anchorEl.classList.remove('is-popover-open');
+      passLightPopover.anchorEl.setAttribute('aria-expanded', 'false');
+    }
+
+    pop.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'pass-popover-header';
+    const dot = document.createElement('span');
+    dot.className = 'pass-dot is-' + info.status;
+    const title = document.createElement('span');
+    title.className = 'pass-popover-title';
+    title.textContent = info.label;
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'pass-popover-status is-' + info.status;
+    statusBadge.textContent = info.statusLabel;
+    header.appendChild(dot);
+    header.appendChild(title);
+    header.appendChild(statusBadge);
+
+    const detailEl = document.createElement('div');
+    detailEl.className = 'pass-popover-detail tabular-nums';
+    detailEl.textContent = info.detail;
+
+    const ruleEl = document.createElement('div');
+    ruleEl.className = 'pass-popover-rule tabular-nums';
+    ruleEl.textContent = info.ruleText;
+
+    pop.appendChild(header);
+    pop.appendChild(detailEl);
+    pop.appendChild(ruleEl);
+
+    const isPinned = Boolean(pinned);
+    passLightPopover.anchorEl = anchorEl;
+    passLightPopover.pinned = isPinned;
+    anchorEl.classList.toggle('is-popover-open', isPinned);
+    anchorEl.setAttribute('aria-expanded', isPinned ? 'true' : 'false');
+
+    pop.classList.remove('hidden');
+    pop.setAttribute('aria-hidden', 'false');
+    positionPassLightPopover(anchorEl);
   }
 
   function createPassLightTable(overview, compact) {
@@ -829,14 +955,19 @@
     PASS_ACTIVITY_META.forEach(function (meta) {
       const entry = (overview && overview.statuses && overview.statuses[meta.key]) || { status: 'pending', record: null, aggregated: false };
       const td = document.createElement('td');
-      const tooltip = formatPassCellTooltip(meta, entry, overview.criteria, overview.source);
-      td.title = tooltip;
-      td.setAttribute('aria-label', tooltip);
+      const info = buildPassCellInfo(meta, entry, overview.criteria, overview.source);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pass-light-btn';
+      btn.setAttribute('aria-label', info.tooltip);
+      btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-controls', 'pass-light-popover');
 
       const cell = document.createElement('span');
       cell.className = 'pass-light-cell';
       const dot = document.createElement('span');
-      dot.className = 'pass-dot is-' + entry.status;
+      dot.className = 'pass-dot is-' + info.status;
       cell.appendChild(dot);
 
       if (!compact) {
@@ -845,7 +976,30 @@
         cell.appendChild(lbl);
       }
 
-      td.appendChild(cell);
+      btn.appendChild(cell);
+
+      btn.addEventListener('pointerenter', function (e) {
+        if (e.pointerType === 'mouse' && !passLightPopover.pinned) {
+          showPassLightPopover(btn, info, false);
+        }
+      });
+
+      btn.addEventListener('pointerleave', function (e) {
+        if (e.pointerType === 'mouse' && !passLightPopover.pinned) {
+          scheduleHidePassLightPopover();
+        }
+      });
+
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (passLightPopover.pinned && passLightPopover.anchorEl === btn) {
+          hidePassLightPopover();
+        } else {
+          showPassLightPopover(btn, info, true);
+        }
+      });
+
+      td.appendChild(btn);
       tr.appendChild(td);
     });
 
@@ -1014,15 +1168,14 @@
       + (deck.id === state.activeDeckId ? ' active' : '')
       + (deck.archived ? ' is-archived' : '');
     item.setAttribute('data-deck-id', deck.id);
+    item.draggable = true;
 
-    const handle = document.createElement('span');
-    handle.className = 'drag-handle';
-    handle.textContent = '⋮⋮';
-    handle.title = '드래그하여 순서나 폴더/보관함 변경';
-    handle.setAttribute('aria-hidden', 'true');
-    handle.draggable = true;
-
-    handle.addEventListener('dragstart', function (e) {
+    item.addEventListener('dragstart', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.deck-item-actions, .deck-tree-toggle, .pass-light-table')) {
+        e.preventDefault();
+        return;
+      }
+      hidePassLightPopover();
       draggedDeckId = deck.id;
       item.classList.add('dragging');
       if (e.dataTransfer) {
@@ -1031,7 +1184,7 @@
       }
     });
 
-    handle.addEventListener('dragend', function () {
+    item.addEventListener('dragend', function () {
       draggedDeckId = null;
       item.classList.remove('dragging');
       dom['deck-list'].querySelectorAll('.drag-over').forEach(function (el) {
@@ -1070,27 +1223,6 @@
       }
     });
 
-    const selectBtn = document.createElement('button');
-    selectBtn.type = 'button';
-    selectBtn.className = 'deck-item-select';
-    selectBtn.addEventListener('click', function () {
-      selectDeck(deck.id);
-    });
-
-    const titleRow = document.createElement('div');
-    titleRow.className = 'deck-item-title-row';
-    const nameEl = document.createElement('span');
-    nameEl.className = 'deck-item-name';
-    nameEl.textContent = deck.name;
-    titleRow.appendChild(nameEl);
-    if (deck.passCriteria && typeof deck.passCriteria === 'object') {
-      const ovBadge = document.createElement('span');
-      ovBadge.className = 'deck-override-badge';
-      ovBadge.textContent = '개별';
-      ovBadge.title = '세트별 개별 통과 기준 적용 중';
-      titleRow.appendChild(ovBadge);
-    }
-
     const metaParts = [];
     if (deck.archived && deck.folderId) {
       const originFolder = (state.folders || []).find(function (f) { return f.id === deck.folderId; });
@@ -1102,13 +1234,20 @@
       metaParts.push(deck.session.setSize + '개씩');
     }
 
-    const metaEl = document.createElement('span');
-    metaEl.className = 'deck-item-meta tabular-nums';
-    metaEl.textContent = metaParts.join(' · ');
+    const body = document.createElement('div');
+    body.className = 'deck-item-body';
+
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'deck-item-select';
+    selectBtn.setAttribute('aria-label', deck.name + ' (' + metaParts.join(', ') + ')');
+    selectBtn.addEventListener('click', function () {
+      selectDeck(deck.id);
+    });
 
     selectBtn.appendChild(titleRow);
-    selectBtn.appendChild(metaEl);
-    selectBtn.appendChild(createPassLightTable(Storage.getDeckPassOverview(state, deck), false));
+    body.appendChild(selectBtn);
+    body.appendChild(createPassLightTable(Storage.getDeckPassOverview(state, deck), false));
 
     const actions = document.createElement('div');
     actions.className = 'deck-item-actions';
@@ -1205,8 +1344,7 @@
       item.appendChild(treeToggleBtn);
     }
 
-    item.appendChild(handle);
-    item.appendChild(selectBtn);
+    item.appendChild(body);
     item.appendChild(actions);
     node.appendChild(item);
 
@@ -1217,22 +1355,26 @@
       treeWrap.setAttribute('aria-label', deck.name + ' 쪼개진 단어 세트');
 
       summaries.forEach(function (s) {
-        const setBtn = document.createElement('button');
-        setBtn.type = 'button';
-        setBtn.className = 'deck-set-item'
+        const setRow = document.createElement('div');
+        setRow.className = 'deck-set-item'
           + (deck.id === state.activeDeckId && s.isActive ? ' active' : '');
-        setBtn.addEventListener('click', function () {
+
+        const setSelectBtn = document.createElement('button');
+        setSelectBtn.type = 'button';
+        setSelectBtn.className = 'deck-set-select';
+        setSelectBtn.addEventListener('click', function () {
           selectDeckSet(deck.id, s.index);
         });
 
         const labelSpan = document.createElement('span');
         labelSpan.className = 'deck-set-label';
         labelSpan.textContent = '세트 ' + (s.index + 1) + ' (' + s.start + '–' + s.end + ')';
+        setSelectBtn.appendChild(labelSpan);
 
         const setScopeKey = 'set:' + deck.session.setSize + ':' + s.index;
-        setBtn.appendChild(labelSpan);
-        setBtn.appendChild(createPassLightTable(Storage.getScopePassStatuses(state, deck, setScopeKey), true));
-        treeWrap.appendChild(setBtn);
+        setRow.appendChild(setSelectBtn);
+        setRow.appendChild(createPassLightTable(Storage.getScopePassStatuses(state, deck, setScopeKey), true));
+        treeWrap.appendChild(setRow);
       });
 
       node.appendChild(treeWrap);
@@ -1242,6 +1384,7 @@
   }
 
   function renderSidebar() {
+    hidePassLightPopover();
     const list = dom['deck-list'];
     list.innerHTML = '';
 
@@ -7004,6 +7147,29 @@
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
+    // 신호등 팝오버 외부 클릭 / 스크롤 / 리사이즈 닫기 및 호버 유지
+    document.addEventListener('click', function (e) {
+      if (!isPassLightPopoverOpen()) return;
+      if (e.target && e.target.closest && (e.target.closest('#pass-light-popover') || e.target.closest('.pass-light-btn'))) return;
+      hidePassLightPopover();
+    });
+    if (dom['deck-list']) {
+      dom['deck-list'].addEventListener('scroll', hidePassLightPopover, { passive: true });
+    }
+    window.addEventListener('resize', hidePassLightPopover);
+    if (dom['pass-light-popover']) {
+      dom['pass-light-popover'].addEventListener('pointerenter', function (e) {
+        if (e.pointerType === 'mouse' && !passLightPopover.pinned) {
+          clearPassLightPopoverTimer();
+        }
+      });
+      dom['pass-light-popover'].addEventListener('pointerleave', function (e) {
+        if (e.pointerType === 'mouse' && !passLightPopover.pinned) {
+          scheduleHidePassLightPopover();
+        }
+      });
+    }
+
     // PC 키보드 단축키
     document.addEventListener('keydown', function (e) {
       if (presentation.active) {
@@ -7033,6 +7199,8 @@
       if (e.key === 'Escape') {
         if (isAnyModalOpen()) {
           closeAllModals();
+        } else if (isPassLightPopoverOpen()) {
+          hidePassLightPopover();
         } else if (dom['deck-sidebar'] && dom['deck-sidebar'].classList.contains('open')) {
           closeSidebar();
         } else if (activeActivity !== 'cards') {
