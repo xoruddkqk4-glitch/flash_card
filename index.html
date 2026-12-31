@@ -346,6 +346,10 @@
               </span>
             </div>
             <div class="quiz-topbar-right">
+              <button id="btn-quiz-auto-tts" class="tool-btn active hidden" type="button" aria-pressed="true" title="퀴즈 자동 발음 켜기/끄기">
+                <span id="icon-quiz-auto-tts" aria-hidden="true">🔊</span>
+                <span id="label-quiz-auto-tts">자동 발음</span>
+              </button>
               <div id="quiz-side-picker" class="quiz-side-picker hidden">
                 <label class="quiz-side-label" for="quiz-from-side">출제</label>
                 <select id="quiz-from-side" class="input input-sm" aria-label="출제면 선택"></select>
@@ -358,8 +362,11 @@
 
           <article id="quiz-question-card" class="quiz-card">
             <div class="quiz-card-meta">
-              <span id="quiz-type-badge" class="reverse-badge">뜻 고르기</span>
-              <span id="quiz-hint-badge" class="quiz-hint-badge hidden"></span>
+              <div class="quiz-card-meta-left">
+                <span id="quiz-type-badge" class="reverse-badge">뜻 고르기</span>
+                <span id="quiz-hint-badge" class="quiz-hint-badge hidden"></span>
+              </div>
+              <button id="btn-quiz-tts" class="card-icon-btn quiz-tts-btn hidden" type="button" title="발음 다시 듣기 (V)" aria-label="발음 다시 듣기">🔊</button>
             </div>
             <div id="quiz-prompt-body" class="quiz-prompt-body">
               <div id="quiz-prompt-text" class="quiz-prompt-text"></div>
@@ -441,6 +448,11 @@
               <button id="btn-match-history" class="btn btn-secondary btn-sm match-history-trigger" type="button" title="모든 세트 통합 Record History 비교">📊 기록 <span id="match-history-count" class="pill-count">0</span></button>
             </div>
             <div class="match-topbar-right">
+              <button id="btn-match-auto-tts" class="tool-btn active hidden" type="button" aria-pressed="true" title="짝 맞추기 자동 발음 켜기/끄기">
+                <span id="icon-match-auto-tts" aria-hidden="true">🔊</span>
+                <span id="label-match-auto-tts">자동 발음</span>
+              </button>
+              <button id="btn-match-tts" class="card-icon-btn quiz-tts-btn hidden" type="button" title="최근 발음 다시 듣기 (V)" aria-label="최근 발음 다시 듣기" disabled>🔊</button>
               <div class="quiz-side-picker">
                 <select id="match-from-side" class="input input-sm" aria-label="짝 맞추기 A면"></select>
                 <span class="cloze-arrow" aria-hidden="true">↔</span>
@@ -824,7 +836,7 @@
         </div>
         <div class="mobile-gesture-note">
           <strong>프리젠테이션 단축키:</strong> <kbd>Space</kbd>(일시정지/다음), <kbd>←</kbd>/<kbd>→</kbd>(이전/다음 단계), <kbd>B</kbd>(북마크), <kbd>V</kbd>(음성), <kbd>Esc</kbd>(종료)<br>
-          <strong>퀴즈/테스트 단축키:</strong> <kbd>1</kbd>~<kbd>4</kbd> / 숫자 키패드(선지 선택), <kbd>Enter</kbd>/<kbd>Space</kbd>(다음 문제/재시작), <kbd>Esc</kbd>(학습 복귀)<br>
+          <strong>퀴즈/테스트/짝 맞추기 단축키:</strong> <kbd>1</kbd>~<kbd>4</kbd> / 숫자 키패드(선지 선택), <kbd>V</kbd>(발음 듣기), <kbd>Enter</kbd>/<kbd>Space</kbd>(다음 문제/재시작), <kbd>Esc</kbd>(학습 복귀)<br>
           <strong>모바일 제스처:</strong> 카드를 탭하면 뒤집히고, 좌우로 스와이프하면 다음/이전 카드로 이동합니다.
         </div>
       </div>

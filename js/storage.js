@@ -273,7 +273,8 @@
       meaningToSide: 1,
       matchPairs: 10,
       matchGoalPairs: 10,
-      lastPlayerName: ''
+      lastPlayerName: '',
+      autoTts: true
     };
   }
 
@@ -298,6 +299,7 @@
     const rawGoal = Number(src.matchGoalPairs);
     const matchGoalPairs = Number.isFinite(rawGoal) && VALID_MATCH_GOALS[rawGoal] ? rawGoal : d.matchGoalPairs;
     const lastPlayerName = typeof src.lastPlayerName === 'string' ? src.lastPlayerName.trim().slice(0, 40) : '';
+    const autoTts = typeof src.autoTts === 'boolean' ? src.autoTts : d.autoTts;
 
     return {
       meaningCount: pickCount(src.meaningCount, d.meaningCount),
@@ -307,7 +309,8 @@
       meaningToSide: toSide,
       matchPairs: matchPairs,
       matchGoalPairs: matchGoalPairs,
-      lastPlayerName: lastPlayerName
+      lastPlayerName: lastPlayerName,
+      autoTts: autoTts
     };
   }
 

@@ -4,6 +4,19 @@
 (function (root) {
   'use strict';
 
+  let speechToken = 0;
+  let activeUtterance = null;
+  let activeFinishCallback = null;
+
+  function clearActiveSpeech(canceled, error) {
+    const cb = activeFinishCallback;
+    activeFinishCallback = null;
+    activeUtterance = null;
+    if (typeof cb === 'function') {
+      cb({ completed: false, canceled: Boolean(canceled), error: error || null });
+    }
+  }
+
   function isSupported() {
     return (
       typeof window !== 'undefined' &&
@@ -49,9 +62,14 @@
   }
 
   function stop() {
+    speechToken++;
+    clearActiveSpeech(true, 'canceled');
     if (!isSupported()) return;
     try {
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending || synth.paused) {
+        synth.cancel();
+      }
     } catch (err) {
       // 무시
     }
@@ -69,6 +87,14 @@
 
     stop();
 
+    const myToken = ++speechToken;
+    let settled = false;
+    function finishOnce(info) {
+      if (settled) return;
+      settled = true;
+      if (typeof opts.onEnd === 'function') opts.onEnd(info);
+    }
+
     try {
       const utterance = new window.SpeechSynthesisUtterance(content);
       utterance.lang = resolvedLang;
@@ -79,18 +105,38 @@
         utterance.voice = voice;
       }
 
-      if (typeof opts.onStart === 'function') {
-        utterance.onstart = opts.onStart;
-      }
-      if (typeof opts.onEnd === 'function') {
-        utterance.onend = opts.onEnd;
-        utterance.onerror = opts.onEnd;
-      }
+      activeUtterance = utterance;
+      activeFinishCallback = finishOnce;
 
-      window.speechSynthesis.speak(utterance);
+      utterance.onstart = function () {
+        if (myToken !== speechToken) return;
+        if (typeof opts.onStart === 'function') opts.onStart();
+      };
+      utterance.onend = function () {
+        if (myToken !== speechToken) return;
+        activeUtterance = null;
+        activeFinishCallback = null;
+        finishOnce({ completed: true, canceled: false, error: null });
+      };
+      utterance.onerror = function (evt) {
+        if (myToken !== speechToken) return;
+        activeUtterance = null;
+        activeFinishCallback = null;
+        const errType = evt && evt.error ? String(evt.error) : 'error';
+        const isCanceled = errType === 'canceled' || errType === 'interrupted';
+        finishOnce({ completed: false, canceled: isCanceled, error: errType });
+      };
+
+      const synth = window.speechSynthesis;
+      if (synth.paused && typeof synth.resume === 'function') {
+        synth.resume();
+      }
+      synth.speak(utterance);
       return true;
     } catch (err) {
-      if (typeof opts.onEnd === 'function') opts.onEnd();
+      activeUtterance = null;
+      activeFinishCallback = null;
+      finishOnce({ completed: false, canceled: false, error: 'exception' });
       return false;
     }
   }

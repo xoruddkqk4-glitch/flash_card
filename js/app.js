@@ -46,6 +46,8 @@
   let studySetCustomActive = false;
   let activeActivity = 'cards'; // 'cards' | 'meaning' | 'cloze' | 'test' | 'match'
   let quizSession = null;
+  let quizAutoAdvanceTimer = null;
+  let quizAutoAdvanceToken = 0;
   const matchGame = {
     active: false,
     tiles: [],
@@ -72,7 +74,9 @@
     toSide: 1,
     setLabel: '',
     pendingRecord: null,
-    penaltyTimer: null
+    penaltyTimer: null,
+    lastSpokenText: '',
+    lastSpokenLang: 'auto'
   };
   const presentation = {
     active: false,
@@ -180,6 +184,7 @@
       'btn-mode-match', 'quiz-count-test', 'btn-mode-test',
       'activity-toolbar-actions', 'btn-activity-exit',
       'quiz-stage', 'quiz-mode-badge', 'quiz-progress-text', 'quiz-stat-correct', 'quiz-stat-wrong',
+      'btn-quiz-auto-tts', 'icon-quiz-auto-tts', 'label-quiz-auto-tts', 'btn-quiz-tts',
       'quiz-side-picker', 'quiz-from-side', 'quiz-to-side',
       'quiz-question-card', 'quiz-type-badge', 'quiz-hint-badge', 'quiz-prompt-body', 'quiz-prompt-text',
       'quiz-options', 'quiz-typed-wrap', 'quiz-typed-input', 'btn-quiz-submit', 'btn-quiz-giveup', 'quiz-footer-hint',
@@ -190,6 +195,7 @@
       'btn-quiz-retry-wrong', 'btn-quiz-study-bookmarked', 'btn-quiz-mark-unknown', 'btn-quiz-restart', 'btn-quiz-done-exit',
       'match-stage', 'match-timer', 'match-penalty-pop', 'match-best-badge', 'match-matched-count',
       'match-goal-select', 'btn-match-history', 'match-history-count',
+      'btn-match-auto-tts', 'icon-match-auto-tts', 'label-match-auto-tts', 'btn-match-tts',
       'match-from-side', 'match-to-side', 'btn-match-restart',
       'match-board', 'match-result-view', 'match-result-title', 'match-result-time', 'match-result-record-badge',
       'match-result-meta', 'match-record-save-box', 'match-record-auto-meta', 'match-record-form',
@@ -282,6 +288,10 @@
       dom['btn-card-tts'].classList.add('hidden');
       dom['btn-pres-tts'].classList.add('hidden');
       dom['pres-auto-tts-row'].classList.add('hidden');
+      if (dom['btn-quiz-auto-tts']) dom['btn-quiz-auto-tts'].classList.add('hidden');
+      if (dom['btn-quiz-tts']) dom['btn-quiz-tts'].classList.add('hidden');
+      if (dom['btn-match-auto-tts']) dom['btn-match-auto-tts'].classList.add('hidden');
+      if (dom['btn-match-tts']) dom['btn-match-tts'].classList.add('hidden');
     } else {
       dom['btn-tts-settings'].classList.remove('hidden');
       dom['btn-card-tts'].classList.remove('hidden');
@@ -1710,6 +1720,7 @@
      덱 & 학습 액션
      ========================================================= */
   function selectDeck(deckId) {
+    cancelQuizAutoAdvance();
     TTS.stop();
     stopMatchTimer();
     matchGame.active = false;
@@ -1976,6 +1987,7 @@
   function setFilterMode(mode, shouldShuffle) {
     const deck = Storage.getActiveDeck(state);
     if (!deck) return;
+    cancelQuizAutoAdvance();
     TTS.stop();
     stopMatchTimer();
     matchGame.active = false;
@@ -2150,10 +2162,137 @@
     }
   }
 
+  function cancelQuizAutoAdvance() {
+    quizAutoAdvanceToken++;
+    if (quizAutoAdvanceTimer) {
+      clearTimeout(quizAutoAdvanceTimer);
+      quizAutoAdvanceTimer = null;
+    }
+    if (dom['btn-quiz-tts']) {
+      dom['btn-quiz-tts'].classList.remove('speaking');
+    }
+  }
+
+  function isQuizAutoTtsEnabled() {
+    return Boolean(TTS && TTS.isSupported() && state && state.settings && state.settings.quiz && state.settings.quiz.autoTts !== false);
+  }
+
+  function resolveClozeTtsLang(deck) {
+    const cfg = deck && deck.clozeConfig && typeof deck.clozeConfig === 'object' ? deck.clozeConfig : {};
+    const targetSide = Number.isFinite(Number(cfg.targetSide)) ? Number(cfg.targetSide) : 2;
+    return resolveTtsLangForSide(targetSide);
+  }
+
+  function getQuizNextButtonDefaultText(session) {
+    const isLast = session && session.index >= session.questions.length - 1;
+    return isLast ? '결과 보기 (Enter / Space) →' : '다음 문제 (Enter / Space) →';
+  }
+
+  function syncQuizAutoTtsUI() {
+    const btn = dom['btn-quiz-auto-tts'];
+    if (!btn) return;
+    const showToggle = Boolean(TTS && TTS.isSupported() && quizSession && (quizSession.mode === 'meaning' || quizSession.mode === 'cloze' || quizSession.mode === 'test'));
+    btn.classList.toggle('hidden', !showToggle);
+    if (!showToggle) return;
+    const enabled = isQuizAutoTtsEnabled();
+    btn.classList.toggle('active', enabled);
+    btn.setAttribute('aria-pressed', String(enabled));
+    if (dom['icon-quiz-auto-tts']) dom['icon-quiz-auto-tts'].textContent = enabled ? '🔊' : '🔇';
+    if (dom['label-quiz-auto-tts']) dom['label-quiz-auto-tts'].textContent = enabled ? '자동 발음' : '자동 발음 꺼짐';
+  }
+
+  function speakQuizQuestionAudio(q, options) {
+    if (!TTS || !TTS.isSupported() || !quizSession || !q) return false;
+    const deck = Storage.getActiveDeck(state);
+    const autoAdvance = Boolean(options && options.autoAdvance);
+
+    let text = '';
+    let lang = 'auto';
+    if (q.type === 'meaning') {
+      text = String(q.promptText || '').trim();
+      lang = resolveTtsLangForSide(q.fromSide);
+    } else if (q.type === 'cloze') {
+      // 빈칸 쓰기에서는 정답을 맞히기(응답 완료) 전에는 절대 예문 발음을 재생하지 않음
+      if (!quizSession.answered) return false;
+      text = String(q.sentence || '').trim();
+      lang = resolveClozeTtsLang(deck);
+    } else {
+      return false;
+    }
+
+    if (!text) return false;
+
+    cancelQuizAutoAdvance();
+    const sessionRef = quizSession;
+    const questionIdx = quizSession.index;
+    const myToken = quizAutoAdvanceToken;
+
+    if (autoAdvance && dom['btn-quiz-next']) {
+      const isLast = sessionRef.index >= sessionRef.questions.length - 1;
+      dom['btn-quiz-next'].textContent = isLast
+        ? '🔊 발음 후 결과 보기 (Enter / Space 즉시) →'
+        : '🔊 발음 후 자동 이동 (Enter / Space 즉시) →';
+    }
+
+    const started = TTS.speak(text, {
+      lang: lang,
+      rate: state.settings.ttsRate,
+      onStart: function () {
+        if (dom['btn-quiz-tts']) dom['btn-quiz-tts'].classList.add('speaking');
+      },
+      onEnd: function (info) {
+        if (dom['btn-quiz-tts']) dom['btn-quiz-tts'].classList.remove('speaking');
+        if (!autoAdvance) return;
+        if (
+          info && info.completed &&
+          myToken === quizAutoAdvanceToken &&
+          quizSession === sessionRef &&
+          !quizSession.finished &&
+          quizSession.answered &&
+          quizSession.index === questionIdx &&
+          (activeActivity === 'cloze' || activeActivity === 'test')
+        ) {
+          quizAutoAdvanceTimer = setTimeout(function () {
+            quizAutoAdvanceTimer = null;
+            if (myToken !== quizAutoAdvanceToken) return;
+            if (
+              quizSession !== sessionRef ||
+              quizSession.finished ||
+              !quizSession.answered ||
+              quizSession.index !== questionIdx ||
+              (activeActivity !== 'cloze' && activeActivity !== 'test')
+            ) {
+              return;
+            }
+            advanceQuiz();
+          }, 350);
+        } else if (
+          quizSession === sessionRef &&
+          !quizSession.finished &&
+          quizSession.index === questionIdx &&
+          dom['btn-quiz-next']
+        ) {
+          dom['btn-quiz-next'].textContent = getQuizNextButtonDefaultText(sessionRef);
+        }
+      }
+    });
+
+    if (!started) {
+      if (autoAdvance && dom['btn-quiz-next'] && quizSession === sessionRef) {
+        dom['btn-quiz-next'].textContent = getQuizNextButtonDefaultText(sessionRef);
+      }
+      return false;
+    }
+    return true;
+  }
+
   function exitActivity() {
+    cancelQuizAutoAdvance();
     stopMatchTimer();
     TTS.stop();
     matchGame.active = false;
+    matchGame.lastSpokenText = '';
+    matchGame.lastSpokenLang = 'auto';
     quizSession = null;
     activeActivity = 'cards';
     const deck = Storage.getActiveDeck(state);
@@ -2205,6 +2344,7 @@
 
     stopMatchTimer();
     matchGame.active = false;
+    cancelQuizAutoAdvance();
     TTS.stop();
 
     const quizCfg = Storage.sanitizeQuizSettings(state.settings.quiz);
@@ -2271,12 +2411,13 @@
     }
 
     renderStudyView(deck);
-    renderQuizQuestion();
+    renderQuizQuestion({ autoSpeak: true });
   }
 
-  function renderQuizQuestion() {
+  function renderQuizQuestion(options) {
     const deck = Storage.getActiveDeck(state);
     if (!deck || !quizSession) return;
+    const autoSpeak = Boolean(options && options.autoSpeak);
 
     dom['quiz-result-view'].classList.add('hidden');
     dom['quiz-question-card'].classList.remove('hidden');
@@ -2285,6 +2426,18 @@
     if (!q) {
       renderQuizResult();
       return;
+    }
+
+    syncQuizAutoTtsUI();
+
+    const canReplayTts = Boolean(
+      TTS && TTS.isSupported() && q &&
+      (q.type === 'meaning' || (q.type === 'cloze' && quizSession.answered))
+    );
+    if (dom['btn-quiz-tts']) {
+      dom['btn-quiz-tts'].classList.toggle('hidden', !canReplayTts);
+      dom['btn-quiz-tts'].title = q.type === 'cloze' ? '예문 발음 다시 듣기 (V)' : '문제 발음 다시 듣기 (V)';
+      dom['btn-quiz-tts'].setAttribute('aria-label', dom['btn-quiz-tts'].title);
     }
 
     const total = quizSession.questions.length;
@@ -2332,7 +2485,9 @@
       if (dom['btn-quiz-submit']) dom['btn-quiz-submit'].disabled = quizSession.answered;
       if (dom['btn-quiz-giveup']) dom['btn-quiz-giveup'].disabled = quizSession.answered;
       if (dom['quiz-footer-hint']) {
-        dom['quiz-footer-hint'].textContent = '정답 입력 후 Enter 제출 · 채점 후 Enter / Space 다음 문제 · Esc 학습 복귀';
+        dom['quiz-footer-hint'].textContent = canReplayTts
+          ? '채점 완료 · V 발음 듣기 · Enter / Space 다음 문제 · Esc 학습 복귀'
+          : '정답 입력 후 Enter 제출 · 채점 후 Enter / Space 다음 문제 · Esc 학습 복귀';
       }
     } else {
       if (dom['quiz-typed-wrap']) dom['quiz-typed-wrap'].classList.add('hidden');
@@ -2370,15 +2525,18 @@
         optionsEl.appendChild(btn);
       });
       if (dom['quiz-footer-hint']) {
-        dom['quiz-footer-hint'].textContent = '숫자 키 / 키패드 1~4 선택 · Enter / Space 다음 문제 · Esc 학습 복귀';
+        dom['quiz-footer-hint'].textContent = '숫자 키 / 키패드 1~4 선택 · ' + (canReplayTts ? 'V 발음 듣기 · ' : '') + 'Enter / Space 다음 문제 · Esc 학습 복귀';
       }
     }
 
-    const isLast = quizSession.index >= total - 1;
-    dom['btn-quiz-next'].textContent = isLast ? '결과 보기 (Enter / Space) →' : '다음 문제 (Enter / Space) →';
+    dom['btn-quiz-next'].textContent = getQuizNextButtonDefaultText(quizSession);
     dom['btn-quiz-next'].classList.toggle('hidden', !quizSession.answered);
     if (!quizSession.answered) {
       dom['quiz-feedback'].classList.add('hidden');
+    }
+
+    if (autoSpeak && q.type === 'meaning' && !quizSession.answered && isQuizAutoTtsEnabled()) {
+      speakQuizQuestionAudio(q, { autoAdvance: false });
     }
   }
 
@@ -2416,7 +2574,7 @@
       }
     }
 
-    renderQuizQuestion();
+    renderQuizQuestion({ autoSpeak: false });
 
     const feedbackEl = dom['quiz-feedback'];
     feedbackEl.className = 'quiz-feedback ' + (isCorrect ? 'is-correct' : 'is-wrong');
@@ -2439,6 +2597,17 @@
       detailLines.push('해석: ' + q.explanation.translation);
     }
     dom['quiz-feedback-detail'].textContent = detailLines.join('\n');
+
+    if (q.type === 'cloze') {
+      if (isCorrect) {
+        if (isQuizAutoTtsEnabled()) {
+          speakQuizQuestionAudio(q, { autoAdvance: true });
+        }
+      } else {
+        cancelQuizAutoAdvance();
+        TTS.stop();
+      }
+    }
   }
 
   function selectQuizOption(optionIdx) {
@@ -2475,6 +2644,8 @@
 
   function advanceQuiz() {
     if (!quizSession || quizSession.finished || !quizSession.answered) return;
+    cancelQuizAutoAdvance();
+    TTS.stop();
     if (quizSession.index >= quizSession.questions.length - 1) {
       renderQuizResult();
       return;
@@ -2484,11 +2655,13 @@
     quizSession.selectedChoice = -1;
     quizSession.typedAnswer = '';
     quizSession.lastCorrect = false;
-    renderQuizQuestion();
+    renderQuizQuestion({ autoSpeak: true });
   }
 
   function renderQuizResult() {
     if (!quizSession) return;
+    cancelQuizAutoAdvance();
+    TTS.stop();
     const deck = Storage.getActiveDeck(state);
     quizSession.finished = true;
     quizSession.finishedAt = Date.now();
@@ -2705,6 +2878,71 @@
     matchGame.selectedIndex = -1;
   }
 
+  function getMatchReplayTarget() {
+    if (!matchGame.finished && matchGame.selectedIndex >= 0) {
+      const selTile = matchGame.tiles[matchGame.selectedIndex];
+      if (selTile && !selTile.matched && !selTile.refilling && String(selTile.text || '').trim()) {
+        const sideIdx = selTile.sideRole === 'a' ? matchGame.fromSide : matchGame.toSide;
+        return {
+          text: String(selTile.text).trim(),
+          lang: resolveTtsLangForSide(sideIdx)
+        };
+      }
+    }
+    if (matchGame.lastSpokenText) {
+      return {
+        text: matchGame.lastSpokenText,
+        lang: matchGame.lastSpokenLang || 'auto'
+      };
+    }
+    return null;
+  }
+
+  function syncMatchTtsUI() {
+    const supported = Boolean(TTS && TTS.isSupported());
+    if (dom['btn-match-auto-tts']) dom['btn-match-auto-tts'].classList.toggle('hidden', !supported);
+    if (dom['btn-match-tts']) dom['btn-match-tts'].classList.toggle('hidden', !supported);
+    if (!supported) return;
+
+    const enabled = isQuizAutoTtsEnabled();
+    if (dom['btn-match-auto-tts']) {
+      dom['btn-match-auto-tts'].classList.toggle('active', enabled);
+      dom['btn-match-auto-tts'].setAttribute('aria-pressed', String(enabled));
+    }
+    if (dom['icon-match-auto-tts']) dom['icon-match-auto-tts'].textContent = enabled ? '🔊' : '🔇';
+    if (dom['label-match-auto-tts']) dom['label-match-auto-tts'].textContent = enabled ? '자동 발음' : '자동 발음 꺼짐';
+
+    if (dom['btn-match-tts']) {
+      const target = getMatchReplayTarget();
+      dom['btn-match-tts'].disabled = !target;
+      let label;
+      if (target) {
+        const preview = target.text.length > 30 ? target.text.slice(0, 30) + '…' : target.text;
+        label = '발음 다시 듣기: ' + preview + ' (V)';
+      } else {
+        label = '짝을 맞추거나 카드를 선택하면 발음을 다시 들을 수 있습니다 (V)';
+      }
+      dom['btn-match-tts'].title = label;
+      dom['btn-match-tts'].setAttribute('aria-label', label);
+    }
+  }
+
+  function speakMatchAudio(text, lang) {
+    if (!TTS || !TTS.isSupported()) return false;
+    const content = String(text || '').trim();
+    if (!content) return false;
+    return TTS.speak(content, {
+      lang: lang || 'auto',
+      rate: state.settings.ttsRate,
+      onStart: function () {
+        if (dom['btn-match-tts']) dom['btn-match-tts'].classList.add('speaking');
+      },
+      onEnd: function () {
+        if (dom['btn-match-tts']) dom['btn-match-tts'].classList.remove('speaking');
+      }
+    });
+  }
+
   function startMatchMode() {
     if (!Quiz) return;
     const deck = Storage.getActiveDeck(state);
@@ -2713,6 +2951,7 @@
       return;
     }
 
+    cancelQuizAutoAdvance();
     TTS.stop();
     stopMatchTimer();
     matchGame.generation++;
@@ -2761,10 +3000,13 @@
     matchGame.toSide = toSide;
     matchGame.setLabel = buildCurrentMatchSetLabel(deck, usedFallbackAll);
     matchGame.pendingRecord = null;
+    matchGame.lastSpokenText = '';
+    matchGame.lastSpokenLang = 'auto';
 
     dealNextMatchBoard(deck);
 
     updateMatchBestAndHistoryBadge(goalPairs);
+    syncMatchTtsUI();
     dom['match-penalty-pop'].classList.add('hidden');
     dom['match-result-view'].classList.add('hidden');
     dom['match-board'].classList.remove('hidden');
@@ -2783,12 +3025,14 @@
     if (matchGame.selectedIndex === idx) {
       matchGame.selectedIndex = -1;
       updateMatchTileElement(idx);
+      syncMatchTtsUI();
       return;
     }
 
     if (matchGame.selectedIndex === -1) {
       matchGame.selectedIndex = idx;
       updateMatchTileElement(idx);
+      syncMatchTtsUI();
       return;
     }
 
@@ -2797,13 +3041,21 @@
     if (!firstTile || firstTile.matched || firstTile.refilling) {
       matchGame.selectedIndex = idx;
       updateMatchTileElement(idx);
+      syncMatchTtsUI();
       return;
     }
 
     if (firstTile.cardId === tile.cardId && firstTile.sideRole !== tile.sideRole) {
       const matchedCardId = firstTile.cardId;
+      const aTile = firstTile.sideRole === 'a' ? firstTile : tile;
+      matchGame.lastSpokenText = String(aTile.text || '').trim();
+      matchGame.lastSpokenLang = resolveTtsLangForSide(matchGame.fromSide);
       matchGame.selectedIndex = -1;
       matchGame.matchedCount++;
+      syncMatchTtsUI();
+      if (isQuizAutoTtsEnabled() && matchGame.lastSpokenText) {
+        speakMatchAudio(matchGame.lastSpokenText, matchGame.lastSpokenLang);
+      }
 
       if (matchGame.matchedCount >= matchGame.goalPairs) {
         firstTile.matched = true;
@@ -2924,6 +3176,7 @@
       matchGame.locked = false;
       updateMatchTileElement(firstIdx);
       updateMatchTileElement(idx);
+      syncMatchTtsUI();
     }, 380);
   }
 
@@ -3328,6 +3581,7 @@
     }
 
     updateMatchBestAndHistoryBadge(pairs);
+    syncMatchTtsUI();
     renderMatchResultLeaderboard(pairs, null);
   }
 
@@ -5109,6 +5363,7 @@
       renderAll();
     });
     dom['tab-manage'].addEventListener('click', function () {
+      cancelQuizAutoAdvance();
       TTS.stop();
       stopMatchTimer();
       matchGame.active = false;
@@ -5218,6 +5473,43 @@
     dom['btn-activity-exit'].addEventListener('click', exitActivity);
     dom['btn-quiz-done-exit'].addEventListener('click', exitActivity);
     dom['btn-quiz-next'].addEventListener('click', advanceQuiz);
+    if (dom['btn-quiz-auto-tts']) {
+      dom['btn-quiz-auto-tts'].addEventListener('click', function () {
+        const nextEnabled = !isQuizAutoTtsEnabled();
+        state.settings.quiz.autoTts = nextEnabled;
+        persistState({ skipAutoSync: true });
+        syncQuizAutoTtsUI();
+        syncMatchTtsUI();
+        if (!nextEnabled) {
+          cancelQuizAutoAdvance();
+          TTS.stop();
+          if (quizSession && !quizSession.finished && dom['btn-quiz-next']) {
+            dom['btn-quiz-next'].textContent = getQuizNextButtonDefaultText(quizSession);
+          }
+          showToast('퀴즈 자동 발음을 껐습니다.');
+        } else {
+          showToast('퀴즈 자동 발음을 켰습니다.');
+          const curQ = quizSession && !quizSession.finished && !quizSession.answered
+            ? quizSession.questions[quizSession.index]
+            : null;
+          if (curQ && curQ.type === 'meaning') {
+            speakQuizQuestionAudio(curQ, { autoAdvance: false });
+          }
+        }
+      });
+    }
+    if (dom['btn-quiz-tts']) {
+      dom['btn-quiz-tts'].addEventListener('click', function () {
+        if (!quizSession || quizSession.finished) return;
+        const q = quizSession.questions[quizSession.index];
+        if (q && (q.type === 'meaning' || (q.type === 'cloze' && quizSession.answered))) {
+          speakQuizQuestionAudio(q, { autoAdvance: false });
+          if (quizSession.answered && dom['btn-quiz-next']) {
+            dom['btn-quiz-next'].textContent = getQuizNextButtonDefaultText(quizSession);
+          }
+        }
+      });
+    }
     if (dom['btn-quiz-submit']) {
       dom['btn-quiz-submit'].addEventListener('click', function () {
         submitQuizTypedAnswer(false);
@@ -5284,6 +5576,27 @@
     dom['btn-match-done-exit'].addEventListener('click', exitActivity);
     dom['btn-match-restart'].addEventListener('click', startMatchMode);
     dom['btn-match-play-again'].addEventListener('click', startMatchMode);
+    if (dom['btn-match-auto-tts']) {
+      dom['btn-match-auto-tts'].addEventListener('click', function () {
+        const nextEnabled = !isQuizAutoTtsEnabled();
+        state.settings.quiz.autoTts = nextEnabled;
+        persistState({ skipAutoSync: true });
+        syncMatchTtsUI();
+        syncQuizAutoTtsUI();
+        if (!nextEnabled) {
+          TTS.stop();
+          showToast('자동 발음을 껐습니다.');
+        } else {
+          showToast('자동 발음을 켰습니다.');
+        }
+      });
+    }
+    if (dom['btn-match-tts']) {
+      dom['btn-match-tts'].addEventListener('click', function () {
+        const target = getMatchReplayTarget();
+        if (target) speakMatchAudio(target.text, target.lang);
+      });
+    }
     if (dom['btn-match-history']) {
       dom['btn-match-history'].addEventListener('click', function () {
         openMatchHistoryModal(matchGame.active ? matchGame.goalPairs : 'all');
@@ -6082,6 +6395,20 @@
           exitActivity();
           return;
         }
+        if (e.key === 'v' || e.key === 'V') {
+          if (quizSession && !quizSession.finished && TTS && TTS.isSupported()) {
+            const curQ = quizSession.questions[quizSession.index];
+            if (curQ && (curQ.type === 'meaning' || (curQ.type === 'cloze' && quizSession.answered))) {
+              e.preventDefault();
+              speakQuizQuestionAudio(curQ, { autoAdvance: false });
+              if (quizSession.answered && dom['btn-quiz-next']) {
+                dom['btn-quiz-next'].textContent = getQuizNextButtonDefaultText(quizSession);
+              }
+              return;
+            }
+          }
+          return;
+        }
         const digitMatch = (e.code || '').match(/^(?:Digit|Numpad)([1-4])$/);
         const numKey = digitMatch ? Number(digitMatch[1]) : (/^[1-4]$/.test(e.key) ? Number(e.key) : 0);
         const curQ = quizSession ? quizSession.questions[quizSession.index] : null;
@@ -6106,6 +6433,12 @@
         if (e.key === 'Escape') {
           e.preventDefault();
           exitActivity();
+        } else if (e.key === 'v' || e.key === 'V') {
+          const target = getMatchReplayTarget();
+          if (target) {
+            e.preventDefault();
+            speakMatchAudio(target.text, target.lang);
+          }
         } else if (e.key === 'r' || e.key === 'R') {
           e.preventDefault();
           startMatchMode();

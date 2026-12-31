@@ -1266,8 +1266,13 @@ select:focus-visible {
   font-size: 1rem;
 }
 
-.card-icon-btn:hover {
+.card-icon-btn:hover:not(:disabled) {
   background: var(--bg-subtle);
+}
+
+.card-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .card-icon-btn.bookmarked {
@@ -4261,6 +4266,18 @@ kbd {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.quiz-card-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quiz-tts-btn {
+  min-width: 36px;
+  min-height: 36px;
 }
 
 .quiz-hint-badge {
