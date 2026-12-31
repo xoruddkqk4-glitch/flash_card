@@ -2,54 +2,60 @@
    디자인 토큰 & 테마 (WCAG AA 4.5:1+ 대비 준수)
    ========================================================= */
 :root {
-  --bg-canvas: #f6f5f1;
-  --bg-surface: #ffffff;
-  --bg-subtle: #edeae2;
-  --bg-hover: #e5e1d6;
-  --bg-answer: #f0fdfa;
-  --border-color: #e2dfd5;
-  --border-strong: #cbc6b8;
-  --border-answer: #99d6ce;
+  --color-bg: #F7FAF7;
+  --color-surface: #E7F3E8;
+  --color-text: #133020;
+  --color-primary: #2F855A;
+  --color-accent: #86C79B;
 
-  --card-bg-unseen: #ffffff;
-  --card-border-unseen: #e2dfd5;
-  --card-bg-known: #ecfdf3;
-  --card-border-known: #86efac;
-  --card-bg-unknown: #fef2f2;
-  --card-border-unknown: #fca5a5;
-  --card-pattern-dot: rgba(28, 27, 24, 0.085);
-  --card-divider: rgba(28, 27, 24, 0.16);
-  --card-inner-frame: rgba(28, 27, 24, 0.055);
-  --card-watermark-color: rgba(28, 27, 24, 0.055);
+  --bg-canvas: var(--color-bg);
+  --bg-surface: var(--color-surface);
+  --bg-subtle: #DAEADC;
+  --bg-hover: #CCE2CF;
+  --bg-answer: #EFF8F0;
+  --border-color: #C7DFCB;
+  --border-strong: var(--color-accent);
+  --border-answer: var(--color-accent);
 
-  --text-primary: #1c1b18;
-  --text-secondary: #5c5952;
-  --text-muted: #5f5b53;
+  --card-bg-unseen: #FFFFFF;
+  --card-border-unseen: #C7DFCB;
+  --card-bg-known: #E1F5E6;
+  --card-border-known: var(--color-accent);
+  --card-bg-unknown: #FEF2F2;
+  --card-border-unknown: #FCA5A5;
+  --card-pattern-dot: rgba(19, 48, 32, 0.085);
+  --card-divider: rgba(19, 48, 32, 0.16);
+  --card-inner-frame: rgba(19, 48, 32, 0.06);
+  --card-watermark-color: rgba(19, 48, 32, 0.06);
 
-  --accent-front: #2f4bc4;
-  --accent-front-soft: #eef2ff;
-  --accent-back: #115e59;
-  --accent-back-soft: #ccfbf1;
+  --text-primary: var(--color-text);
+  --text-secondary: #2D533E;
+  --text-muted: #3A604B;
 
-  --color-known: #166534;
-  --color-known-bg: #dcfce7;
-  --color-unknown: #b91c1c;
-  --color-unknown-bg: #fee2e2;
-  --color-bookmark: #92400e;
-  --color-bookmark-bg: #fef3c7;
+  --accent-front: var(--color-primary);
+  --accent-front-soft: #D7EFE0;
+  --accent-back: #1E6B47;
+  --accent-back-soft: #D3ECE0;
 
-  --light-pass: #16a34a;
-  --light-pending: #eab308;
-  --light-fail: #dc2626;
+  --color-known: #1B5E3A;
+  --color-known-bg: #D5F1DE;
+  --color-unknown: #B91C1C;
+  --color-unknown-bg: #FEE2E2;
+  --color-bookmark: #92400E;
+  --color-bookmark-bg: #FEF3C7;
 
-  --cloze-blank-bg: #eef2ff;
-  --cloze-blank-border: #2f4bc4;
-  --cloze-blank-text: #2f4bc4;
-  --cloze-reveal-bg: #dbeafe;
-  --cloze-reveal-text: #1e3a8a;
+  --light-pass: #16A34A;
+  --light-pending: #EAB308;
+  --light-fail: #DC2626;
 
-  --shadow-card: 0 10px 30px -12px rgba(28, 27, 24, 0.12), 0 2px 8px -2px rgba(28, 27, 24, 0.06);
-  --shadow-modal: 0 24px 48px -12px rgba(28, 27, 24, 0.24);
+  --cloze-blank-bg: #D7EFE0;
+  --cloze-blank-border: var(--color-primary);
+  --cloze-blank-text: #1F5E3F;
+  --cloze-reveal-bg: #C6E7D3;
+  --cloze-reveal-text: var(--color-text);
+
+  --shadow-card: 0 10px 30px -12px rgba(19, 48, 32, 0.12), 0 2px 8px -2px rgba(19, 48, 32, 0.06);
+  --shadow-modal: 0 24px 48px -12px rgba(19, 48, 32, 0.22);
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
@@ -60,51 +66,57 @@
 }
 
 [data-theme="dark"] {
-  --bg-canvas: #131417;
-  --bg-surface: #1c1e23;
-  --bg-subtle: #252830;
-  --bg-hover: #2f333d;
-  --bg-answer: #122626;
-  --border-color: #2e323c;
-  --border-strong: #414756;
-  --border-answer: #1f5c55;
+  --color-bg: #0E1A14;
+  --color-surface: #15251D;
+  --color-text: #EAF4EC;
+  --color-primary: #52B788;
+  --color-accent: #86C79B;
 
-  --card-bg-unseen: #1c1e23;
-  --card-border-unseen: #2e323c;
-  --card-bg-known: #13291e;
-  --card-border-known: #24593c;
-  --card-bg-unknown: #2d171a;
-  --card-border-unknown: #6b2830;
-  --card-pattern-dot: rgba(242, 241, 236, 0.085);
-  --card-divider: rgba(242, 241, 236, 0.18);
-  --card-inner-frame: rgba(242, 241, 236, 0.07);
-  --card-watermark-color: rgba(242, 241, 236, 0.06);
+  --bg-canvas: var(--color-bg);
+  --bg-surface: var(--color-surface);
+  --bg-subtle: #1D3227;
+  --bg-hover: #254032;
+  --bg-answer: #13281E;
+  --border-color: #284435;
+  --border-strong: #39614B;
+  --border-answer: #39614B;
 
-  --text-primary: #f2f1ec;
-  --text-secondary: #b2b6c2;
-  --text-muted: #a1a7b5;
+  --card-bg-unseen: #15251D;
+  --card-border-unseen: #284435;
+  --card-bg-known: #132F20;
+  --card-border-known: #2F855A;
+  --card-bg-unknown: #2D171A;
+  --card-border-unknown: #6B2830;
+  --card-pattern-dot: rgba(234, 244, 236, 0.085);
+  --card-divider: rgba(234, 244, 236, 0.18);
+  --card-inner-frame: rgba(234, 244, 236, 0.07);
+  --card-watermark-color: rgba(234, 244, 236, 0.06);
 
-  --accent-front: #6885ff;
-  --accent-front-soft: #1f2947;
-  --accent-back: #2dd4bf;
-  --accent-back-soft: #133532;
+  --text-primary: var(--color-text);
+  --text-secondary: #B4CEBD;
+  --text-muted: #95B5A1;
 
-  --color-known: #86efac;
+  --accent-front: var(--color-primary);
+  --accent-front-soft: #1B3A2A;
+  --accent-back: var(--color-accent);
+  --accent-back-soft: #1A3729;
+
+  --color-known: #86EFAC;
   --color-known-bg: #143622;
-  --color-unknown: #fca5a5;
-  --color-unknown-bg: #3b191c;
-  --color-bookmark: #fde68a;
-  --color-bookmark-bg: #382b12;
+  --color-unknown: #FCA5A5;
+  --color-unknown-bg: #3B191C;
+  --color-bookmark: #FDE68A;
+  --color-bookmark-bg: #382B12;
 
-  --light-pass: #22c55e;
-  --light-pending: #facc15;
-  --light-fail: #ef4444;
+  --light-pass: #22C55E;
+  --light-pending: #FACC15;
+  --light-fail: #EF4444;
 
-  --cloze-blank-bg: #1f2947;
-  --cloze-blank-border: #6885ff;
-  --cloze-blank-text: #93c5fd;
-  --cloze-reveal-bg: #1e3a5f;
-  --cloze-reveal-text: #bfdbfe;
+  --cloze-blank-bg: #1B3A2A;
+  --cloze-blank-border: var(--color-accent);
+  --cloze-blank-text: #B7E4C7;
+  --cloze-reveal-bg: #234936;
+  --cloze-reveal-text: #EAF4EC;
 
   --shadow-card: 0 12px 32px -12px rgba(0, 0, 0, 0.55), 0 2px 10px -2px rgba(0, 0, 0, 0.35);
   --shadow-modal: 0 24px 54px -12px rgba(0, 0, 0, 0.7);
@@ -570,7 +582,7 @@ select:focus-visible {
 
 .deck-set-item.active {
   background: var(--accent-front-soft);
-  border-color: rgba(47, 75, 196, 0.25);
+  border-color: rgba(47, 133, 90, 0.3);
   color: var(--accent-front);
   font-weight: 700;
 }
@@ -614,7 +626,7 @@ select:focus-visible {
 
 .deck-item.active {
   background: var(--accent-front-soft);
-  border-color: rgba(47, 75, 196, 0.25);
+  border-color: rgba(47, 133, 90, 0.3);
 }
 
 .deck-item.dragging,
@@ -1181,6 +1193,11 @@ select:focus-visible {
   color: #ffffff;
 }
 
+[data-theme="dark"] .btn-primary {
+  background: #2F855A;
+  color: #ffffff;
+}
+
 .btn-primary:hover:not(:disabled) {
   filter: brightness(1.08);
 }
@@ -1725,9 +1742,9 @@ select:focus-visible {
 }
 
 [data-theme="dark"] .face-badge.front {
-  background: #3652cc;
+  background: #2F855A;
   color: #ffffff;
-  border-color: #6885ff;
+  border-color: var(--color-accent);
 }
 
 .face-badge.back {
@@ -2146,7 +2163,7 @@ select:focus-visible {
   gap: 10px;
   align-items: stretch;
   background: var(--accent-front-soft);
-  border: 1px solid rgba(47, 75, 196, 0.25);
+  border: 1px solid rgba(47, 133, 90, 0.3);
   border-radius: var(--radius-md);
   padding: 12px;
 }
@@ -3889,8 +3906,8 @@ kbd {
 }
 
 .print-face-tag.front {
-  color: #1d4ed8;
-  background: #eff6ff;
+  color: #2F855A;
+  background: #E7F3E8;
 }
 
 .print-face-tag.back {
@@ -4307,8 +4324,8 @@ kbd {
 }
 
 [data-theme="dark"] .face-step-btn.active {
-  background: #3652cc;
-  border-color: #6885ff;
+  background: #2F855A;
+  border-color: var(--color-accent);
   color: #ffffff;
 }
 
@@ -4447,7 +4464,7 @@ kbd {
 
 .import-existing-schema-info {
   background: var(--accent-front-soft);
-  border: 1px solid rgba(47, 75, 196, 0.25);
+  border: 1px solid rgba(47, 133, 90, 0.3);
   color: var(--text-primary);
   border-radius: var(--radius-md);
   padding: 10px 12px;
@@ -4777,6 +4794,12 @@ kbd {
   background: var(--accent-front);
   color: #ffffff;
   border-color: var(--accent-front);
+}
+
+[data-theme="dark"] .quiz-match-btn.active {
+  background: #2F855A;
+  color: #ffffff;
+  border-color: var(--color-accent);
 }
 
 .quiz-mode-btn-accent {
