@@ -548,6 +548,7 @@
         fontScale: 'large',
         theme: 'light',
         sidebarCollapsed: false,
+        archivesCollapsed: true,
         ttsLangFront: 'auto',
         ttsLangBack: 'auto',
         ttsRate: 1.0,
@@ -679,6 +680,8 @@
       id: typeof rawDeck.id === 'string' && rawDeck.id ? rawDeck.id : generateId('deck'),
       name: typeof rawDeck.name === 'string' && rawDeck.name.trim() ? rawDeck.name.trim() : '새 덱',
       folderId: typeof rawDeck.folderId === 'string' && rawDeck.folderId.trim() ? rawDeck.folderId.trim() : null,
+      archived: Boolean(rawDeck.archived),
+      setsCollapsed: Boolean(rawDeck.setsCollapsed),
       preset: schema.preset,
       sideCount: schema.sideCount,
       sideLabels: schema.sideLabels,
@@ -728,9 +731,11 @@
 
       let activeDeckId = typeof parsed.activeDeckId === 'string' ? parsed.activeDeckId : null;
       if (activeDeckId && !decks.some(function (d) { return d.id === activeDeckId; })) {
-        activeDeckId = decks.length > 0 ? decks[0].id : null;
+        const firstActive = decks.find(function (d) { return !d.archived; });
+        activeDeckId = firstActive ? firstActive.id : (decks.length > 0 ? decks[0].id : null);
       } else if (!activeDeckId && decks.length > 0) {
-        activeDeckId = decks[0].id;
+        const firstActive = decks.find(function (d) { return !d.archived; });
+        activeDeckId = firstActive ? firstActive.id : decks[0].id;
       }
 
       const rawSettings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
@@ -774,6 +779,7 @@
           fontScale: VALID_FONT_SCALES[rawSettings.fontScale] ? rawSettings.fontScale : 'large',
           theme: VALID_THEMES[rawSettings.theme] ? rawSettings.theme : 'light',
           sidebarCollapsed: Boolean(rawSettings.sidebarCollapsed),
+          archivesCollapsed: typeof rawSettings.archivesCollapsed === 'boolean' ? rawSettings.archivesCollapsed : true,
           ttsLangFront: typeof rawSettings.ttsLangFront === 'string' ? rawSettings.ttsLangFront : 'auto',
           ttsLangBack: typeof rawSettings.ttsLangBack === 'string' ? rawSettings.ttsLangBack : 'auto',
           ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0,
@@ -863,6 +869,43 @@
     return getSetInfo(deck, filterMode).activeIds;
   }
 
+  function getDeckSetSummaries(deck, filterMode) {
+    const info = getSetInfo(deck, filterMode);
+    if (!deck || info.setSize <= 0 || info.totalFiltered <= 0 || info.totalSets < 2) {
+      return [];
+    }
+    const cardMap = new Map();
+    for (let i = 0; i < deck.cards.length; i++) {
+      cardMap.set(deck.cards[i].id, deck.cards[i]);
+    }
+    const summaries = [];
+    for (let i = 0; i < info.totalSets; i++) {
+      const startIdx = i * info.setSize;
+      const endIdx = Math.min(info.totalFiltered, startIdx + info.setSize);
+      let known = 0;
+      let unknown = 0;
+      let bookmarked = 0;
+      for (let j = startIdx; j < endIdx; j++) {
+        const card = cardMap.get(info.allIds[j]);
+        if (!card) continue;
+        if (card.status === 'known') known++;
+        else if (card.status === 'unknown') unknown++;
+        if (card.bookmarked) bookmarked++;
+      }
+      summaries.push({
+        index: i,
+        start: startIdx + 1,
+        end: endIdx,
+        total: endIdx - startIdx,
+        known: known,
+        unknown: unknown,
+        bookmarked: bookmarked,
+        isActive: i === info.setIndex
+      });
+    }
+    return summaries;
+  }
+
   /**
    * 현재 필터 모드에 맞춰 학습 큐를 재구성합니다.
    * @param {object} deck
@@ -946,6 +989,8 @@
       id: generateId('deck'),
       name: (name || '').trim() || '새 덱 ' + (state.decks.length + 1),
       folderId: validFolderId,
+      archived: false,
+      setsCollapsed: false,
       preset: schema.preset,
       sideCount: schema.sideCount,
       sideLabels: schema.sideLabels,
@@ -1061,16 +1106,73 @@
     return false;
   }
 
+  function pickFallbackActiveDeckId(state, excludeDeckId) {
+    if (!state || !Array.isArray(state.decks)) return null;
+    const idx = state.decks.findIndex(function (d) { return d.id === excludeDeckId; });
+    const startIdx = idx >= 0 ? idx : 0;
+    for (let i = startIdx + 1; i < state.decks.length; i++) {
+      if (state.decks[i].id !== excludeDeckId && !state.decks[i].archived) {
+        return state.decks[i].id;
+      }
+    }
+    for (let i = startIdx - 1; i >= 0; i--) {
+      if (state.decks[i].id !== excludeDeckId && !state.decks[i].archived) {
+        return state.decks[i].id;
+      }
+    }
+    return null;
+  }
+
+  function setDeckArchived(state, deckId, archived) {
+    if (!state || !Array.isArray(state.decks)) {
+      return { ok: false, changed: false, activeChanged: false };
+    }
+    const deck = state.decks.find(function (d) { return d.id === deckId; });
+    if (!deck) {
+      return { ok: false, changed: false, activeChanged: false };
+    }
+    const nextVal = Boolean(archived);
+    if (Boolean(deck.archived) === nextVal) {
+      return { ok: true, changed: false, activeChanged: false, deck: deck };
+    }
+    // 보관 시에도 원래 folderId를 유지하여 복원 시 원래 폴더로 복귀
+    deck.archived = nextVal;
+    deck.updatedAt = Date.now();
+    let activeChanged = false;
+    if (nextVal && state.activeDeckId === deckId) {
+      const fallbackId = pickFallbackActiveDeckId(state, deckId);
+      if (fallbackId) {
+        state.activeDeckId = fallbackId;
+        activeChanged = true;
+      }
+    }
+    return { ok: true, changed: true, activeChanged: activeChanged, deck: deck };
+  }
+
+  function toggleDeckSetsCollapsed(state, deckId) {
+    if (!state || !Array.isArray(state.decks)) return false;
+    const deck = state.decks.find(function (d) { return d.id === deckId; });
+    if (!deck) return false;
+    deck.setsCollapsed = !Boolean(deck.setsCollapsed);
+    return true;
+  }
+
   function moveDeckByStep(state, deckId, delta) {
     if (!state || !Array.isArray(state.decks) || (delta !== -1 && delta !== 1)) return false;
     const currentIdx = state.decks.findIndex(function (d) { return d.id === deckId; });
     if (currentIdx === -1) return false;
+    const isArchived = Boolean(state.decks[currentIdx].archived);
     const targetFolderId = state.decks[currentIdx].folderId || null;
 
     const groupIndices = [];
     for (let i = 0; i < state.decks.length; i++) {
-      if ((state.decks[i].folderId || null) === targetFolderId) {
-        groupIndices.push(i);
+      const d = state.decks[i];
+      if (isArchived) {
+        if (Boolean(d.archived)) groupIndices.push(i);
+      } else {
+        if (!d.archived && (d.folderId || null) === targetFolderId) {
+          groupIndices.push(i);
+        }
       }
     }
 
@@ -1085,8 +1187,9 @@
     return true;
   }
 
-  function moveDeckToTarget(state, draggedDeckId, targetDeckId, targetFolderId) {
+  function moveDeckToTarget(state, draggedDeckId, targetDeckId, targetFolderId, options) {
     if (!state || !Array.isArray(state.decks) || !draggedDeckId) return false;
+    const opts = options && typeof options === 'object' ? options : {};
     const draggedIdx = state.decks.findIndex(function (d) { return d.id === draggedDeckId; });
     if (draggedIdx === -1) return false;
 
@@ -1098,39 +1201,78 @@
     };
 
     const draggedDeck = state.decks[draggedIdx];
+    const prevArchived = Boolean(draggedDeck.archived);
 
     if (targetDeckId) {
       const targetIdxBefore = state.decks.findIndex(function (d) { return d.id === targetDeckId; });
       if (targetIdxBefore === -1) return false;
       const targetDeck = state.decks[targetIdxBefore];
-      const nextFolderId = targetDeck.folderId || null;
+      const targetArchived = Boolean(targetDeck.archived);
       const movingDown = draggedIdx < targetIdxBefore;
 
       state.decks.splice(draggedIdx, 1);
       const targetIdxAfter = state.decks.findIndex(function (d) { return d.id === targetDeckId; });
       const insertIdx = movingDown ? targetIdxAfter + 1 : targetIdxAfter;
-      if ((draggedDeck.folderId || null) !== nextFolderId) {
-        draggedDeck.folderId = nextFolderId;
+
+      if (prevArchived !== targetArchived) {
+        draggedDeck.archived = targetArchived;
         draggedDeck.updatedAt = Date.now();
       }
+      if (!targetArchived) {
+        const nextFolderId = targetDeck.folderId || null;
+        if ((draggedDeck.folderId || null) !== nextFolderId) {
+          draggedDeck.folderId = nextFolderId;
+          draggedDeck.updatedAt = Date.now();
+        }
+      }
       state.decks.splice(insertIdx, 0, draggedDeck);
+      if (targetArchived && state.activeDeckId === draggedDeck.id) {
+        const fallbackId = pickFallbackActiveDeckId(state, draggedDeck.id);
+        if (fallbackId) state.activeDeckId = fallbackId;
+      }
+      return true;
+    }
+
+    const nextArchived = typeof opts.archived === 'boolean' ? opts.archived : false;
+    state.decks.splice(draggedIdx, 1);
+
+    if (nextArchived) {
+      if (!prevArchived) {
+        draggedDeck.archived = true;
+        draggedDeck.updatedAt = Date.now();
+      }
+      let lastArchivedIdx = -1;
+      for (let i = 0; i < state.decks.length; i++) {
+        if (Boolean(state.decks[i].archived)) lastArchivedIdx = i;
+      }
+      const insertAt = lastArchivedIdx !== -1 ? lastArchivedIdx + 1 : state.decks.length;
+      state.decks.splice(insertAt, 0, draggedDeck);
+      if (state.activeDeckId === draggedDeck.id) {
+        const fallbackId = pickFallbackActiveDeckId(state, draggedDeck.id);
+        if (fallbackId) state.activeDeckId = fallbackId;
+      }
       return true;
     }
 
     const resolvedFolder = resolveFolderId(targetFolderId);
-    state.decks.splice(draggedIdx, 1);
-    if ((draggedDeck.folderId || null) !== resolvedFolder) {
+    if (prevArchived || (draggedDeck.folderId || null) !== resolvedFolder) {
+      draggedDeck.archived = false;
       draggedDeck.folderId = resolvedFolder;
       draggedDeck.updatedAt = Date.now();
     }
 
     let lastGroupIdx = -1;
+    let firstArchivedIdx = -1;
     for (let i = 0; i < state.decks.length; i++) {
-      if ((state.decks[i].folderId || null) === resolvedFolder) {
+      if (Boolean(state.decks[i].archived)) {
+        if (firstArchivedIdx === -1) firstArchivedIdx = i;
+      } else if ((state.decks[i].folderId || null) === resolvedFolder) {
         lastGroupIdx = i;
       }
     }
-    const insertAt = lastGroupIdx !== -1 ? lastGroupIdx + 1 : state.decks.length;
+    const insertAt = lastGroupIdx !== -1
+      ? lastGroupIdx + 1
+      : (firstArchivedIdx !== -1 ? firstArchivedIdx : state.decks.length);
     state.decks.splice(insertAt, 0, draggedDeck);
     return true;
   }
@@ -1156,8 +1298,9 @@
       if (state.decks.length === 0) {
         state.activeDeckId = null;
       } else {
+        const activeFallback = pickFallbackActiveDeckId(state, '');
         const nextIdx = Math.min(idx, state.decks.length - 1);
-        state.activeDeckId = state.decks[nextIdx].id;
+        state.activeDeckId = activeFallback || state.decks[nextIdx].id;
       }
     }
     return true;
@@ -1545,12 +1688,15 @@
     getCardById: getCardById,
     sanitizeSetSize: sanitizeSetSize,
     getSetInfo: getSetInfo,
+    getDeckSetSummaries: getDeckSetSummaries,
     getFilteredCardIds: getFilteredCardIds,
     rebuildSessionOrder: rebuildSessionOrder,
     createDeck: createDeck,
     updateDeckSchema: updateDeckSchema,
     renameDeck: renameDeck,
     deleteDeck: deleteDeck,
+    setDeckArchived: setDeckArchived,
+    toggleDeckSetsCollapsed: toggleDeckSetsCollapsed,
     sanitizeFolder: sanitizeFolder,
     createFolder: createFolder,
     renameFolder: renameFolder,
