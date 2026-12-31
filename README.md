@@ -18,6 +18,7 @@
 - **단어 세트 나누기 (`전체` / `10`~`50개씩` / `직접 입력 n개씩`)**:
   - 많은 단어를 한 번에 외우기 부담스러울 때 학습 툴바에서 세트당 단어 수(프리셋 `10`/`15`/`20`/`30`/`50개씩` 또는 임의 정수 `1`~`1000` 직접 입력)와 세트 번호를 선택해 분할 학습 가능
   - 선택된 세트 안의 단어들로 일반 카드 학습과 4종 능동 학습 모드가 모두 연동 진행되며(객관식 오답 보기는 전체 덱에서 확보), `deck.session.setSize`·`deck.session.setIndex`로 `localStorage` 및 GitHub Gist에 자동 영속화
+  - 쪼개진 세트가 **2개 이상**(`totalSets >= 2`)이면 좌측 사이드바 덱 하위에 접이식 `├─`/`└─` **세트 트리**(`deck.setsCollapsed` 영속화)가 표시되어 세트별 범위·`알아요` 진행도(`known/total ✓`) 확인 및 클릭 즉시 전환이 가능하며 상단 세트 드롭다운과 양방향 동기화됨
 - **큰 글씨 자동 최적화 & 꽉 찬 대형 카드 뷰**:
   - 학습 화면 최대 너비를 1.5배(`1350px`)로 확대하고 카드 높이 상한을 해제해 뷰포트 가용 영역을 꽉 채우며, 텍스트 길이와 줄 수에 따라 5단계 글씨 크기를 자동 조정(`보통 / 크게 / 아주 크게` 배율 연동)
   - PC(`901px` 이상)에서 좌측 덱 패널을 가로 아코디언 방식으로 접고 펼칠 수 있어(토글 버튼 및 단축키 `[`), 접힘 시 오른쪽 학습·관리 패널을 전체 너비(`max-width: none`)로 확장 (`localStorage` 자동 저장, 모바일 드로어 유지)
@@ -43,7 +44,7 @@
     - **빠른 편집 모드**: N면 동적 `빠른 추가` 행 및 목록 인라인 수정(포커스 이동 시 자동 저장)
     - **일괄 선택 모드**: 다중 선택으로 상태 변경, 북마크 토글, 다른 덱으로 이동/복사(대상 덱 면 수 자동 정규화), 선택 삭제(5초 실행 취소 토스트)
 - **멀티 덱 · 폴더 정리 · 자동 저장 · 온라인 동기화**:
-  - **1단계 폴더 & 순서 변경**: 폴더 생성·이름 변경·접기/펼치기, 드래그(`⋮⋮`) 및 `▲`/`▼`로 덱 순서/폴더 이동, 덱·카드 삭제 시 5초 `실행 취소(Undo)` 지원
+  - **1단계 폴더 · 보관함(Archives) · 순서 변경**: 폴더 생성·이름 변경·접기/펼치기, 드래그(`⋮⋮`) 및 `▲`/`▼`로 덱 순서/폴더 이동, 사이드바 최하단 접이식 **`📦 Archives`** 보관함(`deck.archived`, 원래 폴더 기억·`📦`/`↩` 버튼·드래그 보관/복원·`#deck-rename-modal` 체크박스·활성 덱 보관 시 인접 활성 덱 자동 전환 및 5초 `실행 취소(Undo)`), 덱·카드 삭제 시 5초 `실행 취소(Undo)` 지원
   - 카드 데이터, 학습 상태, 진행 위치, 테마(라이트/다크)를 브라우저 `localStorage`에 자동 저장
   - **GitHub Gist 온라인 동기화 (`☁`)**: 다른 PC·스마트폰에서도 폴더·덱 순서·카드 덱·학습 진도·현재 카드 위치/셔플 세션까지 동일하게 불러오고 저장 (`?gist=<ID>` 읽기 전용 공유 링크 및 양방향 `FC1:...` 연결 코드 지원, 선택형 2.5초 자동 저장 토글 포함)
 
@@ -158,3 +159,7 @@
 ## [2026-12-31 10:38] 업데이트 이력 (Commit ID: a7d4280)
 - **수정 내용**: 4종 능동 학습 모드(`뜻 고르기`·`빈칸 쓰기`·`짝 맞추기`·`테스트`) 자동 발음(TTS) 재생 및 다시 듣기 UI 구현 (`js/tts.js`, `js/storage.js`, `js/app.js`, `index.html`, `css/style.css`) — `tts.js` 토큰 기반 완료/취소 판별 및 GC 방지 보강, `state.settings.quiz.autoTts`(기본 `true`) `localStorage` 영속화, 전 모드 공통 `자동 발음` 토글(`#btn-quiz-auto-tts`/`#btn-match-auto-tts`) 및 다시 듣기 버튼(`#btn-quiz-tts`/`#btn-match-tts`·단축키 `V`) 추가, 뜻 고르기(및 테스트 내 뜻 고르기) 출제 시 문제 자동 발음, 빈칸 쓰기(및 테스트 내 주관식 빈칸 쓰기) 정답 시 완성 예문 자동 발음 후 `350ms` 뒤 자동 이동(오답 시 무음·수동 이동 유지, 응답 전 재생 차단), 짝 맞추기 정답 매칭 시 A면 비차단 자동 발음 및 선택 타일/최근 매칭 단어 다시 듣기 구현
 - **검증 결과**: `node --check` (`js/tts.js`, `js/storage.js`, `js/app.js`, `js/quiz.js`) 구문 오류 0건, Node.js 단위 스모크 테스트(`SMOKE_TESTS_OK`: `Storage.sanitizeQuizSettings` 기본값/토글 보존, 모의 `speechSynthesis` 자연 종료·중단 취소·지연 이벤트 무시·연속 발화 처리) 및 신규 TTS DOM ID 6종(`btn-quiz-auto-tts`, `btn-quiz-tts`, `btn-match-auto-tts`, `icon-match-auto-tts`, `label-match-auto-tts`, `btn-match-tts`) `index.html`↔`js/app.js` 100% 일치 확인
+
+## [2026-12-31 10:52] 업데이트 이력 (Commit ID: 7c13312)
+- **수정 내용**: 좌측 사이드바 `Archives(보관함)` 및 쪼개진 단어 세트 트리 표시 구현 (`js/storage.js`, `js/app.js`, `index.html`, `css/style.css`) — `deck.archived`(원래 `folderId` 보존)·`deck.setsCollapsed`·`state.settings.archivesCollapsed`(기본 접힘) 데이터 모델 및 `setDeckArchived`/`toggleDeckSetsCollapsed`/`getDeckSetSummaries` 추가(`js/sync.js` 자동 양방향 동기화·구버전 호환), 사이드바 최하단 접이식 `📦 Archives (N)` 섹션(덱 1개 이상 시 항상 노출·드래그 보관/복원) 및 각 덱 `📦`/`↩` 버튼·`#deck-rename-modal` 보관 체크박스·활성 덱 보관 시 인접 활성 덱 자동 전환 + 5초 실행 취소(Undo) 구현, 쪼개진 세트가 2개 이상(`totalSets >= 2`)일 때 덱 하위 `├─`/`└─` 트리(`.deck-set-tree`)와 세트별 범위·`알아요` 진행도(`known/total ✓`) 표시 및 클릭 즉시 전환·상단 드롭다운 양방향 동기화 구현
+- **검증 결과**: `node --check` (`js/storage.js`, `js/sync.js`, `js/app.js`, `js/quiz.js`, `js/tts.js`) 구문 오류 0건, Node.js CLI 단위 테스트(`UNIT_TESTS_OK`: `archivesCollapsed` 기본값, `setDeckArchived` 원폴더 유지·활성 덱 전환, `moveDeckByStep`/`moveDeckToTarget` 활성↔보관 그룹 분리·드래그 이동, `getDeckSetSummaries` 1세트 이하 미표시 및 60장/20개씩 3세트 집계, `toggleDeckSetsCollapsed`, `Sync` 직렬화 및 구버전 호환) 및 `#deck-archived-toggle` DOM ID 일치(`DOM_IDS_OK`) 확인
