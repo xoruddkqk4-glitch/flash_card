@@ -47,7 +47,7 @@
 - **멀티 덱 · 폴더 정리 · 자동 저장 · 온라인 동기화**:
   - **1단계 폴더 · 보관함(Archives) · 순서 변경**: 폴더 생성·이름 변경·접기/펼치기, 드래그(`⋮⋮`) 및 `▲`/`▼`로 덱 순서/폴더 이동, 사이드바 최하단 접이식 **`📦 Archives`** 보관함(`deck.archived`, 원래 폴더 기억·`📦`/`↩` 버튼·드래그 보관/복원·`#deck-rename-modal` 체크박스·활성 덱 보관 시 인접 활성 덱 자동 전환 및 5초 `실행 취소(Undo)`), 덱·카드 삭제 시 5초 `실행 취소(Undo)` 지원
   - 카드 데이터, 학습 상태, 진행 위치, 테마(라이트/다크)를 브라우저 `localStorage`에 자동 저장
-  - **GitHub Gist 온라인 동기화 (`☁`)**: 다른 PC·스마트폰에서도 폴더·덱 순서·카드 덱·학습 진도·현재 카드 위치/셔플 세션까지 동일하게 불러오고 저장 (`?gist=<ID>` 읽기 전용 공유 링크 및 양방향 `FC1:...` 연결 코드 지원, 선택형 2.5초 자동 저장 토글 포함)
+  - **GitHub Gist 온라인 동기화 (`☁`)**: 다른 PC·스마트폰에서도 폴더·덱 순서·카드 덱·학습 진도·현재 카드 위치/셔플 세션·테스트/짝 맞추기 기록·통과 기준/신호등까지 동일하게 불러오고 저장 (`?gist=<ID>` 읽기 전용 공유 링크 및 양방향 `FC1:...` 연결 코드 지원, **웹앱 시작 시 자동 불러오기(`merge`/`replace`)·기본 5분(1~120분) 주기 `pull → merge → push` 자동 저장(변경 시 업로드)·탭 닫기/전환 시 `keepalive` 최종 저장·삭제 이력(Tombstone) 추적 및 미저장 표시점** 포함)
 
 ## 키보드 단축키 (PC) & 제스처 (모바일)
 
@@ -192,3 +192,7 @@
 ## [2026-12-31 15:44] 업데이트 이력 (Commit ID: 2ce7d6c)
 - **수정 내용**: 폴더 헤더 아카이브(`📦`) 버튼 이동, 테스트 `🏆 Hall of Fame` 상위 5위 모달 및 웹앱 아이콘 적용 (`index.html`, `js/storage.js`, `js/sync.js`, `js/app.js`, `css/style.css`, `icons/*`, `manifest.webmanifest`, `.image/*`) — 상단 `#active-deck-title` 옆 중복 `#active-deck-actions`를 제거하고 좌측 사이드바 각 폴더 헤더(`.folder-actions`)의 `✎` 왼쪽에 `📦`(폴더 내 활성 덱 전체 Archives 보관·5초 Undo, 빈 폴더 비활성) 배치, `테스트` 버튼 우측에 `🏆 Hall of Fame` 버튼(`#btn-test-hall-of-fame`) 및 상위 5위 모달(`#test-hof-modal`: 전체 통합/현재 덱 전환·개별/전체 삭제)·테스트 결과 화면 이름 저장 박스(`#test-hof-save-box`)·`state.testHistory`(정답률→문항 수→풀이 속도순)·GitHub Gist 양방향 동기화(구버전 호환) 구현, `.image/TK Flashcards Flip to Learn.png` 원본 기반 최적 PNG 4종(`icons/favicon-32.png`·`apple-touch-icon.png`·`icon-192.png`·`icon-512.png`) 및 `manifest.webmanifest` 생성·파비콘/PWA/사이드바 `.brand-icon` 적용
 - **검증 결과**: `node --check` (`js/storage.js`, `js/sync.js`, `js/app.js`) 구문 오류 0건(`JS_SYNTAX_OK`), `index.html`↔`js/app.js` DOM ID 389종 100% 일치(`active-deck-actions` 잔여 0건), Node.js 단위 테스트 통과(`TEST_HOF_UNIT_TESTS_OK`: 순위 정렬·TOP 5 슬라이스·덱 필터·이름 수정·`Sync` 병합 및 구버전 호환·삭제/초기화), 아이콘 4종 픽셀 크기(`32`/`180`/`192`/`512`)·`manifest.webmanifest` UTF-8 JSON(`MANIFEST_UTF8_OK`) 및 `css/style.css` 중괄호 균형(`897/897`) 확인
+
+## [2026-12-31 16:14] 업데이트 이력 (Commit ID: ad593f6)
+- **수정 내용**: GitHub Gist 시작 시 자동 불러오기, 기본 5분 주기 `pull → merge → push` 자동 저장, 탭 닫기·전환 시 최종 저장 및 삭제 이력(Tombstone) 추적 구현 (`js/storage.js`, `js/sync.js`, `index.html`, `css/style.css`, `js/app.js`) — `deletedItems`(덱·폴더·짝 맞추기/테스트 기록 4종, 90일·500건 자동 정리, Undo 롤백 및 `updatedAt` 갱신) 삭제 이력 추적과 `merge` 병합/`replace` 전체 덮어쓰기 선택 지원, 앱 시작 시 `runStartupAutoPull()`(완료 전 자동 저장 차단)·기본 5분(1~120분) 주기 `pull → merge → push` 자동 저장(`syncDirty` 변경 감지 및 미저장 표시점 `.is-dirty`)·`visibilitychange`/`pagehide` 기반 `keepalive`(60KB 이하) 최종 저장·`#sync-modal` 자동 동기화 설정 UI 적용
+- **검증 결과**: `node --check` (`js/storage.js`, `js/sync.js`, `js/app.js`) 구문 오류 0건(`JS_SYNTAX_OK`), `index.html`↔`js/app.js` DOM ID 394종 100% 일치(`DOM_IDS_OK count=394`, 구 `sync-auto-toggle` 잔여 0건), `css/style.css` 중괄호 균형(`905/905`), Node.js 단위 테스트 통과(`STORAGE_TOMBSTONE_TESTS_OK`, `SYNC_CONFIG_TESTS_OK`, `SYNC_MERGE_AND_TOMBSTONE_TESTS_OK`, `SYNC_KEEPALIVE_TESTS_OK`)
