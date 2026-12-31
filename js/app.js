@@ -1223,6 +1223,20 @@
       }
     });
 
+    const titleRow = document.createElement('div');
+    titleRow.className = 'deck-item-title-row';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'deck-item-name';
+    nameEl.textContent = deck.name;
+    titleRow.appendChild(nameEl);
+    if (deck.passCriteria && typeof deck.passCriteria === 'object') {
+      const ovBadge = document.createElement('span');
+      ovBadge.className = 'deck-override-badge';
+      ovBadge.textContent = '개별';
+      ovBadge.title = '세트별 개별 통과 기준 적용 중';
+      titleRow.appendChild(ovBadge);
+    }
+
     const metaParts = [];
     if (deck.archived && deck.folderId) {
       const originFolder = (state.folders || []).find(function (f) { return f.id === deck.folderId; });
