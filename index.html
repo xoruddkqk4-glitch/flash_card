@@ -45,7 +45,10 @@
           <button id="btn-new-folder" class="btn btn-secondary" type="button" title="새 폴더 만들기">📁 새 폴더</button>
         </div>
 
-        <div class="sidebar-section-label">내 덱 목록</div>
+        <div class="sidebar-section-header">
+          <span class="sidebar-section-label">내 덱 목록</span>
+          <button id="btn-sidebar-pass-criteria" class="sidebar-criteria-btn" type="button" title="활동별 통과 기준 설정">🎯 통과 기준</button>
+        </div>
         <nav id="deck-list" class="deck-list" aria-label="저장된 덱"></nav>
 
         <div class="sidebar-footer">
@@ -130,6 +133,7 @@
           <div class="topbar-icons">
             <button id="btn-sync" class="icon-btn sync-trigger-btn" type="button" title="온라인 동기화 (GitHub Gist)" aria-label="온라인 동기화">☁</button>
             <button id="btn-print" class="icon-btn" type="button" title="카드 인쇄 / PDF 저장" aria-label="카드 인쇄 / PDF 저장">🖨</button>
+            <button id="btn-pass-criteria" class="icon-btn" type="button" title="활동별 통과 기준 설정" aria-label="통과 기준 설정">🎯</button>
             <button id="btn-tts-settings" class="icon-btn" type="button" title="음성(TTS) 설정" aria-label="음성(TTS) 설정">🔊</button>
             <button id="btn-help" class="icon-btn" type="button" title="단축키 및 사용 안내 (?)" aria-label="단축키 도움말">?</button>
             <button id="btn-theme-toggle" class="icon-btn" type="button" title="테마 전환" aria-label="라이트/다크 테마 전환">🌙</button>
@@ -398,6 +402,7 @@
 
           <div id="quiz-result-view" class="completion-card quiz-result-card hidden" aria-live="polite">
             <h2 id="quiz-result-title">학습을 완료했습니다!</h2>
+            <div id="quiz-pass-badge" class="pass-result-badge hidden"></div>
             <div class="completion-stats quiz-completion-stats">
               <div class="stat-box">
                 <span class="stat-label">정답률</span>
@@ -470,6 +475,7 @@
           <div id="match-result-view" class="completion-card match-result-card hidden" aria-live="polite">
             <h2 id="match-result-title">짝 맞추기 완료!</h2>
             <div id="match-result-time" class="match-result-time tabular-nums">0.0초</div>
+            <div id="match-pass-badge" class="pass-result-badge hidden"></div>
             <div id="match-result-record-badge" class="match-record-badge hidden"></div>
             <p id="match-result-meta" class="match-result-meta"></p>
             <div id="match-record-save-box" class="match-record-save-box">
@@ -818,6 +824,125 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" type="button" data-close-modal="tts-modal">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 4-1: 활동별 통과 기준 설정 -->
+  <div id="pass-criteria-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pass-criteria-modal-title">
+    <div class="modal-backdrop" data-close-modal="pass-criteria-modal"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="pass-criteria-modal-title">🎯 활동별 통과 기준 설정</h2>
+        <button class="icon-btn" type="button" data-close-modal="pass-criteria-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="pass-criteria-legend" aria-label="신호등 상태 안내">
+          <span class="pass-legend-item"><span class="pass-dot is-pass"></span> 통과</span>
+          <span class="pass-legend-item"><span class="pass-dot is-pending"></span> 미참여</span>
+          <span class="pass-legend-item"><span class="pass-dot is-fail"></span> 탈락</span>
+        </div>
+
+        <div class="segmented-control sync-tabs" role="tablist" aria-label="통과 기준 범위">
+          <button id="pass-tab-global" class="segmented-btn active" type="button" role="tab" aria-selected="true">전체 세트 기본 기준</button>
+          <button id="pass-tab-deck" class="segmented-btn" type="button" role="tab" aria-selected="false">세트별 개별 기준</button>
+        </div>
+
+        <div id="pass-panel-global" class="sync-panel">
+          <p class="empty-desc">개별 기준이 설정되지 않은 모든 단어 세트에 기본 적용됩니다.</p>
+          <div class="pass-criteria-grid">
+            <div class="pass-criteria-row">
+              <label class="field-label" for="pass-global-meaning">뜻 고르기</label>
+              <div class="pass-criteria-input-wrap">
+                <input id="pass-global-meaning" class="input pass-criteria-num tabular-nums" type="number" min="0" max="100" step="1">
+                <span class="pass-criteria-unit">% 이상</span>
+              </div>
+            </div>
+            <div class="pass-criteria-row">
+              <label class="field-label" for="pass-global-cloze">빈칸 쓰기</label>
+              <div class="pass-criteria-input-wrap">
+                <input id="pass-global-cloze" class="input pass-criteria-num tabular-nums" type="number" min="0" max="100" step="1">
+                <span class="pass-criteria-unit">% 이상</span>
+              </div>
+            </div>
+            <div class="pass-criteria-row pass-match-row">
+              <label class="field-label" for="pass-global-match-max">짝 맞추기</label>
+              <div class="pass-criteria-input-wrap">
+                <select id="pass-global-match-metric" class="input input-sm pass-metric-select" aria-label="짝 맞추기 통과 기준 단위">
+                  <option value="totalSec">총 시간</option>
+                  <option value="perPairSec">쌍당 시간</option>
+                </select>
+                <input id="pass-global-match-max" class="input pass-criteria-num tabular-nums" type="number" min="0.5" max="600" step="1">
+                <span id="pass-global-match-unit" class="pass-criteria-unit">초 이하</span>
+              </div>
+            </div>
+            <div class="pass-criteria-row">
+              <label class="field-label" for="pass-global-test">테스트</label>
+              <div class="pass-criteria-input-wrap">
+                <input id="pass-global-test" class="input pass-criteria-num tabular-nums" type="number" min="0" max="100" step="1">
+                <span class="pass-criteria-unit">% 이상</span>
+              </div>
+            </div>
+          </div>
+          <div class="pass-actions-row">
+            <button id="btn-pass-reset-default" class="btn btn-secondary btn-sm" type="button">기본값으로 복원</button>
+          </div>
+        </div>
+
+        <div id="pass-panel-deck" class="sync-panel hidden">
+          <div class="form-row">
+            <label class="field-label" for="pass-deck-select">대상 단어 세트</label>
+            <select id="pass-deck-select" class="input"></select>
+          </div>
+          <div class="form-row">
+            <label class="checkbox-row" for="pass-deck-override-toggle">
+              <input id="pass-deck-override-toggle" type="checkbox">
+              <span>이 세트에 개별 통과 기준 적용 <span class="field-hint">(전체 기본 기준보다 우선)</span></span>
+            </label>
+          </div>
+          <div id="pass-deck-status-note" class="pass-deck-status-note"></div>
+          <div id="pass-deck-fields" class="pass-criteria-grid pass-deck-fields">
+            <div class="pass-criteria-row">
+              <label class="field-label" for="pass-deck-meaning">뜻 고르기</label>
+              <div class="pass-criteria-input-wrap">
+                <input id="pass-deck-meaning" class="input pass-criteria-num tabular-nums" type="number" min="0" max="100" step="1">
+                <span class="pass-criteria-unit">% 이상</span>
+              </div>
+            </div>
+            <div class="pass-criteria-row">
+              <label class="field-label" for="pass-deck-cloze">빈칸 쓰기</label>
+              <div class="pass-criteria-input-wrap">
+                <input id="pass-deck-cloze" class="input pass-criteria-num tabular-nums" type="number" min="0" max="100" step="1">
+                <span class="pass-criteria-unit">% 이상</span>
+              </div>
+            </div>
+            <div class="pass-criteria-row pass-match-row">
+              <label class="field-label" for="pass-deck-match-max">짝 맞추기</label>
+              <div class="pass-criteria-input-wrap">
+                <select id="pass-deck-match-metric" class="input input-sm pass-metric-select" aria-label="세트별 짝 맞추기 통과 기준 단위">
+                  <option value="totalSec">총 시간</option>
+                  <option value="perPairSec">쌍당 시간</option>
+                </select>
+                <input id="pass-deck-match-max" class="input pass-criteria-num tabular-nums" type="number" min="0.5" max="600" step="1">
+                <span id="pass-deck-match-unit" class="pass-criteria-unit">초 이하</span>
+              </div>
+            </div>
+            <div class="pass-criteria-row">
+              <label class="field-label" for="pass-deck-test">테스트</label>
+              <div class="pass-criteria-input-wrap">
+                <input id="pass-deck-test" class="input pass-criteria-num tabular-nums" type="number" min="0" max="100" step="1">
+                <span class="pass-criteria-unit">% 이상</span>
+              </div>
+            </div>
+          </div>
+          <div class="pass-actions-row">
+            <button id="btn-pass-clear-deck-results" class="btn btn-danger btn-sm" type="button">이 세트 통과 기록 초기화</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="pass-criteria-modal">취소</button>
+        <button id="btn-pass-save" class="btn btn-primary" type="button">저장</button>
       </div>
     </div>
   </div>

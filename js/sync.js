@@ -189,7 +189,8 @@
       activeDeckId: state && typeof state.activeDeckId === 'string' ? state.activeDeckId : null,
       folders: Array.isArray(state && state.folders) ? state.folders : [],
       decks: Array.isArray(state && state.decks) ? state.decks : [],
-      matchHistory: Array.isArray(state && state.matchHistory) ? state.matchHistory : []
+      matchHistory: Array.isArray(state && state.matchHistory) ? state.matchHistory : [],
+      passCriteria: state && state.settings && state.settings.passCriteria ? state.settings.passCriteria : null
     };
   }
 
@@ -222,6 +223,9 @@
     const matchHistory = typeof Storage.sanitizeMatchHistory === 'function'
       ? Storage.sanitizeMatchHistory(parsed.matchHistory)
       : [];
+    const passCriteria = parsed.passCriteria && typeof parsed.passCriteria === 'object' && typeof Storage.sanitizePassCriteria === 'function'
+      ? Storage.sanitizePassCriteria(parsed.passCriteria)
+      : null;
 
     return {
       version: 1,
@@ -229,7 +233,8 @@
       activeDeckId: activeDeckId,
       folders: folders,
       decks: decks,
-      matchHistory: matchHistory
+      matchHistory: matchHistory,
+      passCriteria: passCriteria
     };
   }
 
@@ -270,6 +275,10 @@
 
     if (mode === 'replace') {
       localState.matchHistory = remoteHistory;
+      if (remotePayload && remotePayload.passCriteria && typeof Storage.sanitizePassCriteria === 'function') {
+        localState.settings = localState.settings || {};
+        localState.settings.passCriteria = Storage.sanitizePassCriteria(remotePayload.passCriteria);
+      }
       localState.folders = remoteFolders;
       const folderSet = new Set(remoteFolders.map(function (f) { return f.id; }));
       localState.decks = remoteDecks.map(function (d) {
@@ -384,6 +393,11 @@
     const remoteActive = remotePayload && remotePayload.activeDeckId;
     const remoteSyncedAt = remotePayload && typeof remotePayload.syncedAt === 'number' ? remotePayload.syncedAt : 0;
     const hasRemoteActive = remoteActive && localState.decks.some(function (d) { return d.id === remoteActive; });
+
+    if (remotePayload && remotePayload.passCriteria && remoteSyncedAt >= maxLocalUpdatedAt && typeof Storage.sanitizePassCriteria === 'function') {
+      localState.settings = localState.settings || {};
+      localState.settings.passCriteria = Storage.sanitizePassCriteria(remotePayload.passCriteria);
+    }
 
     if (hasRemoteActive && (!localState.activeDeckId || remoteSyncedAt >= maxLocalUpdatedAt)) {
       localState.activeDeckId = remoteActive;

@@ -18,6 +18,7 @@
   let autoSyncTimer = null;
   let syncBusy = false;
   let currentSyncTab = 'cloud';
+  let currentPassTab = 'global';
   let currentTab = 'study'; // 'study' | 'manage'
   let searchQuery = '';
   let manageFilter = 'all'; // 'all' | 'known' | 'unknown' | 'unseen' | 'bookmarked'
@@ -101,7 +102,7 @@
   };
   const MODAL_IDS = [
     'import-modal', 'card-modal', 'deck-rename-modal', 'folder-modal', 'transfer-modal',
-    'tts-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal',
+    'tts-modal', 'pass-criteria-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal',
     'print-modal', 'match-history-modal'
   ];
 
@@ -117,7 +118,7 @@
       'btn-close-sidebar', 'btn-open-sidebar',
       'btn-new-deck', 'btn-new-folder', 'deck-list', 'btn-sidebar-upload-txt', 'active-deck-title',
       'view-tabs', 'tab-study', 'tab-manage', 'topbar-study-filters', 'font-scale-control',
-      'btn-sync', 'btn-print', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
+      'btn-sync', 'btn-print', 'btn-pass-criteria', 'btn-sidebar-pass-criteria', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
       'empty-state', 'btn-empty-paste', 'btn-empty-upload', 'btn-empty-sync',
       'study-view', 'count-all', 'count-unknown', 'count-bookmarked',
       'btn-reset-unknown', 'btn-reset-bookmarked',
@@ -153,6 +154,11 @@
       'folder-modal', 'folder-modal-title', 'folder-name-input', 'btn-folder-save',
       'transfer-modal', 'transfer-modal-title', 'transfer-summary', 'transfer-target-deck', 'transfer-mode-select', 'btn-transfer-confirm',
       'tts-modal', 'tts-lang-front', 'tts-lang-back', 'tts-rate-select',
+      'pass-criteria-modal', 'pass-tab-global', 'pass-tab-deck', 'pass-panel-global', 'pass-panel-deck',
+      'pass-global-meaning', 'pass-global-cloze', 'pass-global-match-metric', 'pass-global-match-max', 'pass-global-match-unit', 'pass-global-test', 'btn-pass-reset-default',
+      'pass-deck-select', 'pass-deck-override-toggle', 'pass-deck-status-note', 'pass-deck-fields',
+      'pass-deck-meaning', 'pass-deck-cloze', 'pass-deck-match-metric', 'pass-deck-match-max', 'pass-deck-match-unit', 'pass-deck-test', 'btn-pass-clear-deck-results', 'btn-pass-save',
+      'quiz-pass-badge', 'match-pass-badge',
       'help-modal',
       'sync-modal', 'sync-modal-title', 'sync-tab-cloud', 'sync-tab-pull',
       'sync-panel-cloud', 'sync-panel-pull',
@@ -779,6 +785,222 @@
     }
   }
 
+  const PASS_ACTIVITY_META = [
+    { key: 'meaning', short: '뜻', label: '뜻 고르기' },
+    { key: 'cloze', short: '빈', label: '빈칸 쓰기' },
+    { key: 'match', short: '짝', label: '짝 맞추기' },
+    { key: 'test', short: '테', label: '테스트' }
+  ];
+
+  function formatCriteriaRuleText(mode, criteria) {
+    if (!criteria) return '';
+    if (mode === 'match') {
+      return criteria.match.metric === 'perPairSec'
+        ? ('쌍당 ' + criteria.match.maxValue + '초 이하')
+        : (criteria.match.maxValue + '초 이하');
+    }
+    return criteria[mode].minAccuracy + '% 이상';
+  }
+
+  function formatPassCellTooltip(meta, entry, criteria, source) {
+    const statusLabel = entry.status === 'pass' ? '통과' : (entry.status === 'fail' ? '탈락' : '미참여');
+    const sourceLabel = source === 'deck' ? '세트 개별 기준' : '전체 기본 기준';
+    let detail = '기록 없음';
+    if (entry.aggregated) {
+      detail = entry.passCount + '/' + entry.totalSets + ' 세트 통과'
+        + (entry.failCount > 0 ? ' · ' + entry.failCount + ' 탈락' : '');
+    } else if (entry.record) {
+      if (meta.key === 'match') {
+        detail = formatDurationSec(entry.record.timeMs) + ' (' + formatPerPairSec(entry.record.avgMsPerPair) + ')';
+      } else {
+        detail = entry.record.accuracy + '% (' + entry.record.correct + '/' + entry.record.total + ')';
+      }
+    }
+    return meta.label + ': ' + statusLabel + ' · ' + detail + ' (' + sourceLabel + ': ' + formatCriteriaRuleText(meta.key, criteria) + ')';
+  }
+
+  function createPassLightTable(overview, compact) {
+    const table = document.createElement('table');
+    table.className = 'pass-light-table' + (compact ? ' is-compact' : '');
+    table.setAttribute('aria-label', '활동별 통과 신호등');
+    const tbody = document.createElement('tbody');
+    const tr = document.createElement('tr');
+
+    PASS_ACTIVITY_META.forEach(function (meta) {
+      const entry = (overview && overview.statuses && overview.statuses[meta.key]) || { status: 'pending', record: null, aggregated: false };
+      const td = document.createElement('td');
+      const tooltip = formatPassCellTooltip(meta, entry, overview.criteria, overview.source);
+      td.title = tooltip;
+      td.setAttribute('aria-label', tooltip);
+
+      const cell = document.createElement('span');
+      cell.className = 'pass-light-cell';
+      const dot = document.createElement('span');
+      dot.className = 'pass-dot is-' + entry.status;
+      cell.appendChild(dot);
+
+      if (!compact) {
+        const lbl = document.createElement('span');
+        lbl.textContent = meta.short;
+        cell.appendChild(lbl);
+      }
+
+      td.appendChild(cell);
+      tr.appendChild(td);
+    });
+
+    tbody.appendChild(tr);
+    table.appendChild(tbody);
+    return table;
+  }
+
+  function updateMatchUnitLabel(metricSelectEl, unitEl, inputEl, resetValueOnSwitch) {
+    if (!metricSelectEl || !unitEl || !inputEl) return;
+    const isPerPair = metricSelectEl.value === 'perPairSec';
+    unitEl.textContent = isPerPair ? '초/쌍 이하' : '초 이하';
+    inputEl.min = isPerPair ? '0.5' : '1';
+    inputEl.max = isPerPair ? '60' : '600';
+    inputEl.step = isPerPair ? '0.5' : '1';
+    if (resetValueOnSwitch) {
+      inputEl.value = isPerPair ? '3' : '30';
+    }
+  }
+
+  function fillPassCriteriaInputs(prefix, criteria) {
+    const c = Storage.sanitizePassCriteria(criteria);
+    if (dom[prefix + '-meaning']) dom[prefix + '-meaning'].value = String(c.meaning.minAccuracy);
+    if (dom[prefix + '-cloze']) dom[prefix + '-cloze'].value = String(c.cloze.minAccuracy);
+    if (dom[prefix + '-test']) dom[prefix + '-test'].value = String(c.test.minAccuracy);
+    if (dom[prefix + '-match-metric']) dom[prefix + '-match-metric'].value = c.match.metric;
+    updateMatchUnitLabel(dom[prefix + '-match-metric'], dom[prefix + '-match-unit'], dom[prefix + '-match-max'], false);
+    if (dom[prefix + '-match-max']) dom[prefix + '-match-max'].value = String(c.match.maxValue);
+  }
+
+  function readPassCriteriaInputs(prefix) {
+    return Storage.sanitizePassCriteria({
+      meaning: { minAccuracy: Number(dom[prefix + '-meaning'] ? dom[prefix + '-meaning'].value : 80) },
+      cloze: { minAccuracy: Number(dom[prefix + '-cloze'] ? dom[prefix + '-cloze'].value : 80) },
+      match: {
+        metric: dom[prefix + '-match-metric'] ? dom[prefix + '-match-metric'].value : 'totalSec',
+        maxValue: Number(dom[prefix + '-match-max'] ? dom[prefix + '-match-max'].value : 30)
+      },
+      test: { minAccuracy: Number(dom[prefix + '-test'] ? dom[prefix + '-test'].value : 80) }
+    });
+  }
+
+  function syncPassDeckFieldsDisabled(isOverride) {
+    if (dom['pass-deck-fields']) {
+      dom['pass-deck-fields'].classList.toggle('is-inherited', !isOverride);
+      dom['pass-deck-fields'].querySelectorAll('input, select').forEach(function (el) {
+        el.disabled = !isOverride;
+      });
+    }
+    if (dom['pass-deck-status-note']) {
+      dom['pass-deck-status-note'].classList.toggle('is-override', isOverride);
+      dom['pass-deck-status-note'].textContent = isOverride
+        ? '이 세트에는 개별 통과 기준이 우선 적용됩니다.'
+        : '현재 전체 세트 기본 기준을 따르고 있습니다.';
+    }
+  }
+
+  function populatePassDeckForm(deckId) {
+    const deck = state.decks.find(function (d) { return d.id === deckId; }) || null;
+    if (!deck) {
+      if (dom['pass-deck-override-toggle']) {
+        dom['pass-deck-override-toggle'].checked = false;
+        dom['pass-deck-override-toggle'].disabled = true;
+      }
+      if (dom['btn-pass-clear-deck-results']) dom['btn-pass-clear-deck-results'].disabled = true;
+      fillPassCriteriaInputs('pass-deck', readPassCriteriaInputs('pass-global'));
+      syncPassDeckFieldsDisabled(false);
+      if (dom['pass-deck-status-note']) {
+        dom['pass-deck-status-note'].textContent = '설정할 단어 세트가 없습니다.';
+      }
+      return;
+    }
+
+    const hasOverride = Boolean(deck.passCriteria && typeof deck.passCriteria === 'object');
+    if (dom['pass-deck-override-toggle']) {
+      dom['pass-deck-override-toggle'].disabled = false;
+      dom['pass-deck-override-toggle'].checked = hasOverride;
+    }
+    if (dom['btn-pass-clear-deck-results']) {
+      const hasResults = Boolean(deck.passResults && Object.keys(deck.passResults).length > 0);
+      dom['btn-pass-clear-deck-results'].disabled = !hasResults;
+    }
+    const baseCriteria = hasOverride ? deck.passCriteria : readPassCriteriaInputs('pass-global');
+    fillPassCriteriaInputs('pass-deck', baseCriteria);
+    syncPassDeckFieldsDisabled(hasOverride);
+  }
+
+  function switchPassCriteriaTab(tab) {
+    currentPassTab = tab === 'deck' ? 'deck' : 'global';
+    const isGlobal = currentPassTab === 'global';
+    if (dom['pass-tab-global']) {
+      dom['pass-tab-global'].classList.toggle('active', isGlobal);
+      dom['pass-tab-global'].setAttribute('aria-selected', String(isGlobal));
+    }
+    if (dom['pass-tab-deck']) {
+      dom['pass-tab-deck'].classList.toggle('active', !isGlobal);
+      dom['pass-tab-deck'].setAttribute('aria-selected', String(!isGlobal));
+    }
+    if (dom['pass-panel-global']) dom['pass-panel-global'].classList.toggle('hidden', !isGlobal);
+    if (dom['pass-panel-deck']) dom['pass-panel-deck'].classList.toggle('hidden', isGlobal);
+  }
+
+  function openPassCriteriaModal(initialTab, initialDeckId) {
+    fillPassCriteriaInputs('pass-global', state.settings.passCriteria);
+
+    const sel = dom['pass-deck-select'];
+    if (sel) {
+      sel.innerHTML = '';
+      const ordered = state.decks.slice().sort(function (a, b) {
+        if (Boolean(a.archived) !== Boolean(b.archived)) return a.archived ? 1 : -1;
+        return 0;
+      });
+      ordered.forEach(function (d) {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        let label = d.name;
+        if (d.passCriteria) label += ' · 개별 기준';
+        if (d.archived) label += ' (보관됨)';
+        opt.textContent = label;
+        sel.appendChild(opt);
+      });
+      const targetId = initialDeckId && ordered.some(function (d) { return d.id === initialDeckId; })
+        ? initialDeckId
+        : (state.activeDeckId && ordered.some(function (d) { return d.id === state.activeDeckId; })
+          ? state.activeDeckId
+          : (ordered[0] ? ordered[0].id : ''));
+      sel.value = targetId;
+      populatePassDeckForm(targetId);
+    }
+
+    switchPassCriteriaTab(initialTab || 'global');
+    openModal('pass-criteria-modal');
+  }
+
+  function savePassCriteriaModal() {
+    state.settings.passCriteria = readPassCriteriaInputs('pass-global');
+
+    const sel = dom['pass-deck-select'];
+    const targetDeck = sel && sel.value
+      ? state.decks.find(function (d) { return d.id === sel.value; })
+      : null;
+    if (targetDeck && dom['pass-deck-override-toggle']) {
+      if (dom['pass-deck-override-toggle'].checked) {
+        Storage.setDeckPassCriteria(targetDeck, readPassCriteriaInputs('pass-deck'));
+      } else {
+        Storage.setDeckPassCriteria(targetDeck, null);
+      }
+    }
+
+    persistState();
+    renderSidebar();
+    closeModal('pass-criteria-modal');
+    showToast('통과 기준을 저장했습니다.');
+  }
+
   function createSidebarDeckItem(deck, groupPos, groupLen) {
     const counts = Storage.getDeckCounts(deck);
     const summaries = Storage.getDeckSetSummaries(deck);
@@ -855,9 +1077,19 @@
       selectDeck(deck.id);
     });
 
+    const titleRow = document.createElement('div');
+    titleRow.className = 'deck-item-title-row';
     const nameEl = document.createElement('span');
     nameEl.className = 'deck-item-name';
     nameEl.textContent = deck.name;
+    titleRow.appendChild(nameEl);
+    if (deck.passCriteria && typeof deck.passCriteria === 'object') {
+      const ovBadge = document.createElement('span');
+      ovBadge.className = 'deck-override-badge';
+      ovBadge.textContent = '개별';
+      ovBadge.title = '세트별 개별 통과 기준 적용 중';
+      titleRow.appendChild(ovBadge);
+    }
 
     const metaParts = [];
     if (deck.archived && deck.folderId) {
@@ -874,8 +1106,9 @@
     metaEl.className = 'deck-item-meta tabular-nums';
     metaEl.textContent = metaParts.join(' · ');
 
-    selectBtn.appendChild(nameEl);
+    selectBtn.appendChild(titleRow);
     selectBtn.appendChild(metaEl);
+    selectBtn.appendChild(createPassLightTable(Storage.getDeckPassOverview(state, deck), false));
 
     const actions = document.createElement('div');
     actions.className = 'deck-item-actions';
@@ -996,7 +1229,9 @@
         labelSpan.className = 'deck-set-label';
         labelSpan.textContent = '세트 ' + (s.index + 1) + ' (' + s.start + '–' + s.end + ')';
 
+        const setScopeKey = 'set:' + deck.session.setSize + ':' + s.index;
         setBtn.appendChild(labelSpan);
+        setBtn.appendChild(createPassLightTable(Storage.getScopePassStatuses(state, deck, setScopeKey), true));
         treeWrap.appendChild(setBtn);
       });
 
@@ -2698,6 +2933,9 @@
       correctCount: 0,
       wrongItems: [],
       autoBookmarkedCount: 0,
+      isOverrideCards: Array.isArray(overrideCards),
+      scopeKey: Storage.getCurrentScopeKey(deck, deck.session.filterMode),
+      filterMode: deck.session.filterMode,
       startedAt: Date.now(),
       finishedAt: 0,
       finished: false,
@@ -2984,6 +3222,29 @@
     dom['quiz-res-correct'].textContent = String(correct);
     dom['quiz-res-wrong'].textContent = String(wrong);
     dom['quiz-res-time'].textContent = formatDurationSec(elapsedMs);
+
+    if (dom['quiz-pass-badge']) {
+      if (deck && !quizSession.isOverrideCards && quizSession.filterMode === 'all' && total > 0) {
+        const savedPass = Storage.recordActivityPassResult(deck, quizSession.scopeKey, quizSession.mode, {
+          accuracy: accuracy,
+          correct: correct,
+          total: total,
+          playedAt: quizSession.finishedAt
+        });
+        persistState();
+        renderSidebar();
+        const eff = Storage.getEffectivePassCriteria(state, deck);
+        const passState = Storage.evaluateActivityPass(quizSession.mode, savedPass, eff.criteria);
+        const ruleText = formatCriteriaRuleText(quizSession.mode, eff.criteria);
+        const srcText = eff.source === 'deck' ? '개별 기준' : '기본 기준';
+        dom['quiz-pass-badge'].className = 'pass-result-badge is-' + passState;
+        dom['quiz-pass-badge'].textContent = (passState === 'pass' ? '🟢 통과! ' : '🔴 탈락 · ')
+          + accuracy + '% (' + srcText + ': ' + ruleText + ')';
+      } else {
+        dom['quiz-pass-badge'].className = 'pass-result-badge hidden';
+        dom['quiz-pass-badge'].textContent = '';
+      }
+    }
 
     const breakdownParts = [];
     if (quizSession.mode === 'test') {
@@ -3306,6 +3567,8 @@
     matchGame.pendingRecord = null;
     matchGame.lastSpokenText = '';
     matchGame.lastSpokenLang = 'auto';
+    matchGame.scopeKey = usedFallbackAll ? 'all' : Storage.getCurrentScopeKey(deck, deck.session.filterMode);
+    matchGame.filterMode = usedFallbackAll ? 'all' : deck.session.filterMode;
 
     dealNextMatchBoard(deck);
 
@@ -3815,7 +4078,32 @@
 
     if (deck) {
       Storage.recordMatchResult(deck, totalMs, pairs, matchGame.mistakes);
+      if (matchGame.filterMode === 'all') {
+        const savedMatchPass = Storage.recordActivityPassResult(deck, matchGame.scopeKey || 'all', 'match', {
+          timeMs: totalMs,
+          pairs: pairs,
+          avgMsPerPair: avgMsPerPair,
+          mistakes: matchGame.mistakes,
+          playedAt: playedAt
+        });
+        if (dom['match-pass-badge']) {
+          const eff = Storage.getEffectivePassCriteria(state, deck);
+          const passState = Storage.evaluateActivityPass('match', savedMatchPass, eff.criteria);
+          const ruleText = formatCriteriaRuleText('match', eff.criteria);
+          const srcText = eff.source === 'deck' ? '개별 기준' : '기본 기준';
+          dom['match-pass-badge'].className = 'pass-result-badge is-' + passState;
+          dom['match-pass-badge'].textContent = (passState === 'pass' ? '🟢 통과! ' : '🔴 탈락 · ')
+            + formatDurationSec(totalMs) + ' (' + formatPerPairSec(avgMsPerPair) + ' · ' + srcText + ': ' + ruleText + ')';
+        }
+      } else if (dom['match-pass-badge']) {
+        dom['match-pass-badge'].className = 'pass-result-badge hidden';
+        dom['match-pass-badge'].textContent = '';
+      }
       persistState();
+      renderSidebar();
+    } else if (dom['match-pass-badge']) {
+      dom['match-pass-badge'].className = 'pass-result-badge hidden';
+      dom['match-pass-badge'].textContent = '';
     }
 
     const rankEval = Storage.evaluateMatchRank(state, pairs, totalMs, matchGame.mistakes, playedAt);
@@ -6012,6 +6300,74 @@
       openSyncModal('cloud');
     });
     dom['btn-print'].addEventListener('click', openPrintModal);
+    if (dom['btn-pass-criteria']) {
+      dom['btn-pass-criteria'].addEventListener('click', function () {
+        openPassCriteriaModal('global');
+      });
+    }
+    if (dom['btn-sidebar-pass-criteria']) {
+      dom['btn-sidebar-pass-criteria'].addEventListener('click', function () {
+        openPassCriteriaModal('global');
+      });
+    }
+    if (dom['pass-tab-global']) {
+      dom['pass-tab-global'].addEventListener('click', function () { switchPassCriteriaTab('global'); });
+    }
+    if (dom['pass-tab-deck']) {
+      dom['pass-tab-deck'].addEventListener('click', function () { switchPassCriteriaTab('deck'); });
+    }
+    if (dom['pass-global-match-metric']) {
+      dom['pass-global-match-metric'].addEventListener('change', function () {
+        updateMatchUnitLabel(dom['pass-global-match-metric'], dom['pass-global-match-unit'], dom['pass-global-match-max'], true);
+      });
+    }
+    if (dom['pass-deck-match-metric']) {
+      dom['pass-deck-match-metric'].addEventListener('change', function () {
+        updateMatchUnitLabel(dom['pass-deck-match-metric'], dom['pass-deck-match-unit'], dom['pass-deck-match-max'], true);
+      });
+    }
+    if (dom['pass-deck-select']) {
+      dom['pass-deck-select'].addEventListener('change', function () {
+        populatePassDeckForm(dom['pass-deck-select'].value);
+      });
+    }
+    if (dom['pass-deck-override-toggle']) {
+      dom['pass-deck-override-toggle'].addEventListener('change', function () {
+        const isOv = Boolean(dom['pass-deck-override-toggle'].checked);
+        syncPassDeckFieldsDisabled(isOv);
+        if (!isOv) {
+          fillPassCriteriaInputs('pass-deck', readPassCriteriaInputs('pass-global'));
+        }
+      });
+    }
+    if (dom['btn-pass-reset-default']) {
+      dom['btn-pass-reset-default'].addEventListener('click', function () {
+        fillPassCriteriaInputs('pass-global', Storage.createDefaultPassCriteria());
+        showToast('전체 기본 기준을 초기값으로 채웠습니다. 저장을 눌러 적용하세요.');
+      });
+    }
+    if (dom['btn-pass-clear-deck-results']) {
+      dom['btn-pass-clear-deck-results'].addEventListener('click', function () {
+        const sel = dom['pass-deck-select'];
+        const targetDeck = sel && sel.value ? state.decks.find(function (d) { return d.id === sel.value; }) : null;
+        if (!targetDeck) return;
+        openConfirmModal({
+          title: '통과 기록 초기화',
+          message: '"' + targetDeck.name + '" 세트의 활동별 통과 기록을 모두 초기화(노랑/미참여)할까요?',
+          confirmText: '초기화',
+          onConfirm: function () {
+            Storage.clearDeckPassResults(targetDeck);
+            persistState();
+            renderSidebar();
+            populatePassDeckForm(targetDeck.id);
+            showToast('통과 기록을 초기화했습니다.');
+          }
+        });
+      });
+    }
+    if (dom['btn-pass-save']) {
+      dom['btn-pass-save'].addEventListener('click', savePassCriteriaModal);
+    }
     dom['btn-tts-settings'].addEventListener('click', function () {
       openModal('tts-modal');
     });

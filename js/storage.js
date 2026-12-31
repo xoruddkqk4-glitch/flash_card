@@ -263,6 +263,238 @@
   const VALID_MATCH_PAIRS = { 6: true, 8: true, 10: true };
   const VALID_MATCH_GOALS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
   const MAX_MATCH_HISTORY = 200;
+  const PASS_ACTIVITIES = ['meaning', 'cloze', 'match', 'test'];
+  const PASS_SCOPE_RE = /^(?:all|set:\d+:\d+)$/;
+
+  function createDefaultPassCriteria() {
+    return {
+      meaning: { minAccuracy: 80 },
+      cloze: { minAccuracy: 80 },
+      match: { metric: 'totalSec', maxValue: 30 },
+      test: { minAccuracy: 80 }
+    };
+  }
+
+  function sanitizePassCriteria(raw) {
+    const d = createDefaultPassCriteria();
+    const src = raw && typeof raw === 'object' ? raw : {};
+
+    function clampAccuracy(entry, fallback) {
+      const n = Number(entry && entry.minAccuracy);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.max(0, Math.min(100, Math.round(n)));
+    }
+
+    const matchSrc = src.match && typeof src.match === 'object' ? src.match : {};
+    const metric = matchSrc.metric === 'perPairSec' ? 'perPairSec' : 'totalSec';
+    const rawMax = Number(matchSrc.maxValue);
+    let maxValue;
+    if (metric === 'perPairSec') {
+      maxValue = Number.isFinite(rawMax) ? Math.max(0.5, Math.min(60, Math.round(rawMax * 10) / 10)) : 3.0;
+    } else {
+      maxValue = Number.isFinite(rawMax) ? Math.max(1, Math.min(600, Math.round(rawMax * 10) / 10)) : d.match.maxValue;
+    }
+
+    return {
+      meaning: { minAccuracy: clampAccuracy(src.meaning, d.meaning.minAccuracy) },
+      cloze: { minAccuracy: clampAccuracy(src.cloze, d.cloze.minAccuracy) },
+      match: { metric: metric, maxValue: maxValue },
+      test: { minAccuracy: clampAccuracy(src.test, d.test.minAccuracy) }
+    };
+  }
+
+  function sanitizePassResultEntry(mode, raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const rawPlayedAt = Number(raw.playedAt);
+    const playedAt = Number.isFinite(rawPlayedAt) && rawPlayedAt > 0 ? Math.round(rawPlayedAt) : Date.now();
+
+    if (mode === 'meaning' || mode === 'cloze' || mode === 'test') {
+      const acc = Number(raw.accuracy);
+      const correct = Number(raw.correct);
+      const total = Number(raw.total);
+      if (!Number.isFinite(acc) || !Number.isFinite(total) || total < 1) return null;
+      return {
+        accuracy: Math.max(0, Math.min(100, Math.round(acc))),
+        correct: Math.max(0, Math.round(Number.isFinite(correct) ? correct : 0)),
+        total: Math.max(1, Math.round(total)),
+        playedAt: playedAt
+      };
+    }
+
+    if (mode === 'match') {
+      const timeMs = Number(raw.timeMs);
+      const pairs = Number(raw.pairs);
+      if (!Number.isFinite(timeMs) || timeMs <= 0 || !Number.isFinite(pairs) || pairs < 1) return null;
+      const safeTime = Math.max(100, Math.round(timeMs));
+      const safePairs = Math.max(1, Math.floor(pairs));
+      const rawAvg = Number(raw.avgMsPerPair);
+      const avgMsPerPair = Number.isFinite(rawAvg) && rawAvg > 0 ? Math.round(rawAvg) : Math.round(safeTime / safePairs);
+      const mistakes = Math.max(0, Math.floor(Number(raw.mistakes) || 0));
+      return {
+        timeMs: safeTime,
+        pairs: safePairs,
+        avgMsPerPair: avgMsPerPair,
+        mistakes: mistakes,
+        playedAt: playedAt
+      };
+    }
+
+    return null;
+  }
+
+  function sanitizePassResults(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    Object.keys(raw).forEach(function (scopeKey) {
+      if (!PASS_SCOPE_RE.test(scopeKey)) return;
+      const scopeSrc = raw[scopeKey];
+      if (!scopeSrc || typeof scopeSrc !== 'object') return;
+      const cleanedScope = {};
+      let hasAny = false;
+      PASS_ACTIVITIES.forEach(function (mode) {
+        const entry = sanitizePassResultEntry(mode, scopeSrc[mode]);
+        if (entry) {
+          cleanedScope[mode] = entry;
+          hasAny = true;
+        }
+      });
+      if (hasAny) {
+        out[scopeKey] = cleanedScope;
+      }
+    });
+    return out;
+  }
+
+  function getCurrentScopeKey(deck, filterMode) {
+    if (!deck) return 'all';
+    const info = getSetInfo(deck, filterMode || 'all');
+    if (info.setSize > 0 && info.totalSets >= 2) {
+      return 'set:' + info.setSize + ':' + info.setIndex;
+    }
+    return 'all';
+  }
+
+  function getEffectivePassCriteria(state, deck) {
+    if (deck && deck.passCriteria && typeof deck.passCriteria === 'object') {
+      return {
+        source: 'deck',
+        criteria: sanitizePassCriteria(deck.passCriteria)
+      };
+    }
+    return {
+      source: 'global',
+      criteria: sanitizePassCriteria(state && state.settings && state.settings.passCriteria)
+    };
+  }
+
+  function evaluateActivityPass(mode, record, criteria) {
+    if (!record || PASS_ACTIVITIES.indexOf(mode) === -1) return 'pending';
+    const c = sanitizePassCriteria(criteria);
+    if (mode === 'meaning' || mode === 'cloze' || mode === 'test') {
+      return record.accuracy >= c[mode].minAccuracy ? 'pass' : 'fail';
+    }
+    if (mode === 'match') {
+      const valSec = c.match.metric === 'perPairSec'
+        ? (record.avgMsPerPair / 1000)
+        : (record.timeMs / 1000);
+      return valSec <= c.match.maxValue ? 'pass' : 'fail';
+    }
+    return 'pending';
+  }
+
+  function recordActivityPassResult(deck, scopeKey, mode, rawRecord) {
+    if (!deck || !PASS_SCOPE_RE.test(scopeKey) || PASS_ACTIVITIES.indexOf(mode) === -1) return null;
+    const entry = sanitizePassResultEntry(mode, rawRecord);
+    if (!entry) return null;
+    deck.passResults = sanitizePassResults(deck.passResults);
+    if (!deck.passResults[scopeKey]) {
+      deck.passResults[scopeKey] = {};
+    }
+    deck.passResults[scopeKey][mode] = entry;
+    deck.updatedAt = Date.now();
+    return entry;
+  }
+
+  function setDeckPassCriteria(deck, rawCriteriaOrNull) {
+    if (!deck) return false;
+    deck.passCriteria = rawCriteriaOrNull && typeof rawCriteriaOrNull === 'object'
+      ? sanitizePassCriteria(rawCriteriaOrNull)
+      : null;
+    deck.updatedAt = Date.now();
+    return true;
+  }
+
+  function clearDeckPassResults(deck) {
+    if (!deck) return false;
+    deck.passResults = {};
+    deck.updatedAt = Date.now();
+    return true;
+  }
+
+  function getScopePassStatuses(state, deck, scopeKey) {
+    const eff = getEffectivePassCriteria(state, deck);
+    const key = PASS_SCOPE_RE.test(scopeKey) ? scopeKey : 'all';
+    const scopeData = deck && deck.passResults && deck.passResults[key] ? deck.passResults[key] : {};
+    const statuses = {};
+    PASS_ACTIVITIES.forEach(function (mode) {
+      const record = scopeData[mode] || null;
+      statuses[mode] = {
+        status: evaluateActivityPass(mode, record, eff.criteria),
+        record: record,
+        aggregated: false
+      };
+    });
+    return {
+      source: eff.source,
+      criteria: eff.criteria,
+      scopeKey: key,
+      aggregated: false,
+      statuses: statuses
+    };
+  }
+
+  function getDeckPassOverview(state, deck) {
+    const eff = getEffectivePassCriteria(state, deck);
+    const info = getSetInfo(deck, 'all');
+    if (deck && info.setSize > 0 && info.totalSets >= 2) {
+      const results = deck.passResults && typeof deck.passResults === 'object' ? deck.passResults : {};
+      const statuses = {};
+      PASS_ACTIVITIES.forEach(function (mode) {
+        let passCount = 0;
+        let failCount = 0;
+        let pendingCount = 0;
+        for (let i = 0; i < info.totalSets; i++) {
+          const sk = 'set:' + info.setSize + ':' + i;
+          const rec = results[sk] && results[sk][mode] ? results[sk][mode] : null;
+          const st = evaluateActivityPass(mode, rec, eff.criteria);
+          if (st === 'pass') passCount++;
+          else if (st === 'fail') failCount++;
+          else pendingCount++;
+        }
+        const status = passCount === info.totalSets
+          ? 'pass'
+          : (failCount > 0 ? 'fail' : 'pending');
+        statuses[mode] = {
+          status: status,
+          passCount: passCount,
+          failCount: failCount,
+          pendingCount: pendingCount,
+          totalSets: info.totalSets,
+          aggregated: true,
+          record: null
+        };
+      });
+      return {
+        source: eff.source,
+        criteria: eff.criteria,
+        scopeKey: 'aggregated',
+        aggregated: true,
+        totalSets: info.totalSets,
+        statuses: statuses
+      };
+    }
+    return getScopePassStatuses(state, deck, 'all');
+  }
 
   function createDefaultQuizSettings() {
     return {
@@ -555,7 +787,8 @@
         ttsRate: 1.0,
         presentation: createDefaultPresentationSettings(),
         print: createDefaultPrintSettings(),
-        quiz: createDefaultQuizSettings()
+        quiz: createDefaultQuizSettings(),
+        passCriteria: createDefaultPassCriteria()
       }
     };
   }
@@ -690,6 +923,10 @@
       createdAt: typeof rawDeck.createdAt === 'number' ? rawDeck.createdAt : Date.now(),
       updatedAt: typeof rawDeck.updatedAt === 'number' ? rawDeck.updatedAt : Date.now(),
       matchRecords: sanitizeMatchRecords(rawDeck.matchRecords),
+      passCriteria: rawDeck.passCriteria && typeof rawDeck.passCriteria === 'object'
+        ? sanitizePassCriteria(rawDeck.passCriteria)
+        : null,
+      passResults: sanitizePassResults(rawDeck.passResults),
       cards: cards,
       session: {
         order: order,
@@ -787,7 +1024,8 @@
           ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0,
           presentation: sanitizePresentationSettings(rawSettings.presentation),
           print: sanitizePrintSettings(rawSettings.print),
-          quiz: sanitizeQuizSettings(rawSettings.quiz)
+          quiz: sanitizeQuizSettings(rawSettings.quiz),
+          passCriteria: sanitizePassCriteria(rawSettings.passCriteria)
         }
       };
     } catch (err) {
@@ -1000,6 +1238,8 @@
       createdAt: now,
       updatedAt: now,
       matchRecords: createDefaultMatchRecords(),
+      passCriteria: null,
+      passResults: {},
       cards: cards,
       session: createDefaultSession(cards.map(function (c) { return c.id; }))
     };
@@ -1684,6 +1924,18 @@
     addMatchHistoryRecord: addMatchHistoryRecord,
     deleteMatchHistoryRecord: deleteMatchHistoryRecord,
     clearMatchHistory: clearMatchHistory,
+    PASS_ACTIVITIES: PASS_ACTIVITIES,
+    createDefaultPassCriteria: createDefaultPassCriteria,
+    sanitizePassCriteria: sanitizePassCriteria,
+    sanitizePassResults: sanitizePassResults,
+    getCurrentScopeKey: getCurrentScopeKey,
+    getEffectivePassCriteria: getEffectivePassCriteria,
+    evaluateActivityPass: evaluateActivityPass,
+    recordActivityPassResult: recordActivityPassResult,
+    setDeckPassCriteria: setDeckPassCriteria,
+    clearDeckPassResults: clearDeckPassResults,
+    getScopePassStatuses: getScopePassStatuses,
+    getDeckPassOverview: getDeckPassOverview,
     loadState: loadState,
     saveState: saveState,
     getActiveDeck: getActiveDeck,
