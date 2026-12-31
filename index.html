@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>플래시카드</title>
   <meta name="description" content="엑셀 복사-붙여넣기와 TXT 입출력을 지원하는 간편한 큰 글씨 플래시카드 웹앱">
+  <meta name="theme-color" content="#2F855A">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/style.css">
   <script src="js/parser.js" defer></script>
   <script src="js/storage.js" defer></script>
@@ -25,7 +30,7 @@
       <div class="sidebar-inner">
         <div class="sidebar-header">
           <div class="brand">
-            <span class="brand-mark" aria-hidden="true">▤</span>
+            <img class="brand-icon" src="icons/icon-192.png" alt="" width="28" height="28" aria-hidden="true">
             <span class="brand-title">플래시카드</span>
           </div>
           <div class="sidebar-header-actions">
@@ -73,11 +78,6 @@
             </svg>
           </button>
           <h1 id="active-deck-title" class="deck-heading">플래시카드</h1>
-          <div id="active-deck-actions" class="active-deck-actions hidden" role="group" aria-label="현재 덱 관리">
-            <button id="btn-active-deck-archive" class="deck-mini-btn" type="button" title="Archives에 보관" aria-label="Archives에 보관">📦</button>
-            <button id="btn-active-deck-edit" class="deck-mini-btn" type="button" title="이름 및 폴더 설정" aria-label="이름 및 폴더 설정">✎</button>
-            <button id="btn-active-deck-delete" class="deck-mini-btn danger" type="button" title="덱 삭제" aria-label="덱 삭제">🗑</button>
-          </div>
         </div>
 
         <div id="topbar-study-filters" class="topbar-study-filters hidden">
@@ -220,6 +220,7 @@
               </select>
               <button id="btn-mode-test" class="quiz-mode-btn quiz-mode-btn-accent" type="button" title="뜻 고르기와 빈칸 쓰기 혼합 테스트 (오답 자동 북마크)">테스트</button>
             </div>
+            <button id="btn-test-hall-of-fame" class="tool-btn hall-of-fame-btn" type="button" title="테스트 상위 5위 Hall of Fame 보기">🏆 Hall of Fame</button>
             <div id="activity-toolbar-actions" class="activity-toolbar-actions hidden">
               <button id="btn-activity-exit" class="btn btn-secondary activity-exit-btn" type="button" title="카드 학습으로 돌아가기 (Esc)">← 카드 학습으로</button>
               <button id="btn-match-restart" class="btn btn-secondary activity-restart-btn hidden" type="button" title="짝 맞추기 다시 시작 (R)">↺ 다시 시작</button>
@@ -427,6 +428,14 @@
               </div>
             </div>
             <div id="quiz-res-breakdown" class="quiz-res-breakdown hidden"></div>
+            <div id="test-hof-save-box" class="test-hof-save-box hidden">
+              <div id="test-hof-rank-banner" class="test-hof-rank-banner"></div>
+              <div class="test-hof-name-row">
+                <input id="test-hof-player-name" class="input test-hof-name-input" type="text" maxlength="40" autocomplete="name" placeholder="기록할 이름 입력 (예: 홍길동)" aria-label="Hall of Fame 기록 이름">
+                <button id="btn-test-hof-save-name" class="btn btn-primary btn-sm" type="button">이름 저장</button>
+                <button id="btn-quiz-open-hof" class="btn btn-secondary btn-sm" type="button">🏆 Hall of Fame</button>
+              </div>
+            </div>
             <div id="quiz-wrong-list" class="quiz-wrong-list hidden"></div>
             <div class="completion-actions">
               <button id="btn-quiz-retry-wrong" class="btn btn-primary btn-lg hidden" type="button">틀린 문제만 다시 풀기</button>
@@ -1382,6 +1391,31 @@
       <div class="modal-footer match-history-modal-footer">
         <button id="btn-match-history-clear" class="btn btn-danger btn-sm" type="button">기록 전체 삭제</button>
         <button class="btn btn-primary" type="button" data-close-modal="match-history-modal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 테스트 Hall of Fame (상위 5위) -->
+  <div id="test-hof-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="test-hof-modal-title">
+    <div class="modal-backdrop" data-close-modal="test-hof-modal"></div>
+    <div class="modal-panel modal-lg test-hof-modal-panel">
+      <div class="modal-header">
+        <h2 id="test-hof-modal-title">🏆 테스트 Hall of Fame (TOP 5)</h2>
+        <button class="icon-btn" type="button" data-close-modal="test-hof-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="test-hof-toolbar">
+          <span id="test-hof-summary" class="test-hof-summary">정답률 · 문항 수 · 풀이 속도 기준 상위 5위</span>
+          <select id="test-hof-scope-filter" class="input input-sm test-hof-scope-select" aria-label="순위 범위 선택">
+            <option value="all">전체 덱 통합 TOP 5</option>
+            <option value="deck">현재 덱 TOP 5</option>
+          </select>
+        </div>
+        <div id="test-hof-list" class="test-hof-list"></div>
+      </div>
+      <div class="modal-footer match-history-modal-footer">
+        <button id="btn-test-hof-clear" class="btn btn-danger btn-sm" type="button">기록 전체 삭제</button>
+        <button class="btn btn-primary" type="button" data-close-modal="test-hof-modal">닫기</button>
       </div>
     </div>
   </div>

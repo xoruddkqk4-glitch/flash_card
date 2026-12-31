@@ -1,0 +1,23 @@
+{
+  "name": "TK 플래시카드",
+  "short_name": "플래시카드",
+  "description": "엑셀 복사-붙여넣기와 TXT 입출력을 지원하는 간편한 큰 글씨 플래시카드 웹앱",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F7FAF7",
+  "theme_color": "#2F855A",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -190,6 +190,7 @@
       folders: Array.isArray(state && state.folders) ? state.folders : [],
       decks: Array.isArray(state && state.decks) ? state.decks : [],
       matchHistory: Array.isArray(state && state.matchHistory) ? state.matchHistory : [],
+      testHistory: Array.isArray(state && state.testHistory) ? state.testHistory : [],
       passCriteria: state && state.settings && state.settings.passCriteria ? state.settings.passCriteria : null
     };
   }
@@ -223,6 +224,9 @@
     const matchHistory = typeof Storage.sanitizeMatchHistory === 'function'
       ? Storage.sanitizeMatchHistory(parsed.matchHistory)
       : [];
+    const testHistory = typeof Storage.sanitizeTestHistory === 'function'
+      ? Storage.sanitizeTestHistory(parsed.testHistory)
+      : [];
     const passCriteria = parsed.passCriteria && typeof parsed.passCriteria === 'object' && typeof Storage.sanitizePassCriteria === 'function'
       ? Storage.sanitizePassCriteria(parsed.passCriteria)
       : null;
@@ -234,6 +238,7 @@
       folders: folders,
       decks: decks,
       matchHistory: matchHistory,
+      testHistory: testHistory,
       passCriteria: passCriteria
     };
   }
@@ -272,9 +277,15 @@
       : function (arr) { return Array.isArray(arr) ? arr.slice() : []; };
     const remoteHistory = sanitizeHistory(remotePayload && remotePayload.matchHistory || []);
     localState.matchHistory = sanitizeHistory(localState.matchHistory || []);
+    const sanitizeTestHist = typeof Storage.sanitizeTestHistory === 'function'
+      ? Storage.sanitizeTestHistory
+      : function (arr) { return Array.isArray(arr) ? arr.slice() : []; };
+    const remoteTestHistory = sanitizeTestHist(remotePayload && remotePayload.testHistory || []);
+    localState.testHistory = sanitizeTestHist(localState.testHistory || []);
 
     if (mode === 'replace') {
       localState.matchHistory = remoteHistory;
+      localState.testHistory = remoteTestHistory;
       if (remotePayload && remotePayload.passCriteria && typeof Storage.sanitizePassCriteria === 'function') {
         localState.settings = localState.settings || {};
         localState.settings.passCriteria = Storage.sanitizePassCriteria(remotePayload.passCriteria);
@@ -301,6 +312,7 @@
 
     if (mode === 'append') {
       localState.matchHistory = sanitizeHistory(localState.matchHistory.concat(remoteHistory));
+      localState.testHistory = sanitizeTestHist(localState.testHistory.concat(remoteTestHistory));
       const existingNames = new Set(localState.decks.map(function (d) { return d.name; }));
       const localFolderSet = new Set(localState.folders.map(function (f) { return f.id; }));
       let firstAddedId = null;
@@ -331,6 +343,7 @@
 
     // mode === 'merge'
     localState.matchHistory = sanitizeHistory(localState.matchHistory.concat(remoteHistory));
+    localState.testHistory = sanitizeTestHist(localState.testHistory.concat(remoteTestHistory));
     const folderMap = new Map();
     localState.folders.forEach(function (f, idx) {
       folderMap.set(f.id, idx);

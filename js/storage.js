@@ -263,6 +263,7 @@
   const VALID_MATCH_PAIRS = { 6: true, 8: true, 10: true };
   const VALID_MATCH_GOALS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
   const MAX_MATCH_HISTORY = 200;
+  const MAX_TEST_HISTORY = 200;
   const PASS_ACTIVITIES = ['meaning', 'cloze', 'match', 'test'];
   const PASS_SCOPE_RE = /^(?:all|set:\d+:\d+)$/;
 
@@ -769,6 +770,139 @@
     state.matchHistory = [];
   }
 
+  function compareTestRecords(a, b) {
+    if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
+    if (b.total !== a.total) return b.total - a.total;
+    if (a.avgMsPerQuestion !== b.avgMsPerQuestion) return a.avgMsPerQuestion - b.avgMsPerQuestion;
+    if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+    return a.playedAt - b.playedAt;
+  }
+
+  function sanitizeTestHistoryEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const rawTotal = Math.floor(Number(raw.total));
+    if (!Number.isFinite(rawTotal) || rawTotal < 1) return null;
+    const total = rawTotal;
+    const rawCorrect = Math.floor(Number(raw.correct));
+    const correct = Number.isFinite(rawCorrect) ? Math.max(0, Math.min(total, rawCorrect)) : 0;
+    const rawAccuracy = Number(raw.accuracy);
+    const accuracy = Number.isFinite(rawAccuracy)
+      ? Math.max(0, Math.min(100, Math.round(rawAccuracy)))
+      : Math.round((correct / total) * 100);
+    const rawTime = Number(raw.timeMs);
+    const timeMs = Number.isFinite(rawTime) && rawTime > 0 ? Math.max(100, Math.round(rawTime)) : 100;
+    const avgMsPerQuestion = Math.max(1, Math.round(timeMs / total));
+    const rawPlayedAt = Number(raw.playedAt);
+    const playedAt = Number.isFinite(rawPlayedAt) && rawPlayedAt > 0 ? Math.round(rawPlayedAt) : Date.now();
+
+    const playerName = (typeof raw.playerName === 'string' ? raw.playerName.trim().slice(0, 40) : '') || '익명';
+    const deckId = typeof raw.deckId === 'string' ? raw.deckId.trim() : '';
+    const deckName = typeof raw.deckName === 'string' ? raw.deckName.trim().slice(0, 80) : '';
+    const rawSetLabel = typeof raw.setLabel === 'string' ? raw.setLabel.trim().slice(0, 120) : '';
+    const setLabel = rawSetLabel || (deckName ? deckName + ' · 전체' : '세트 미지정');
+    const scopeKey = typeof raw.scopeKey === 'string' && PASS_SCOPE_RE.test(raw.scopeKey) ? raw.scopeKey : 'all';
+    const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('trec');
+
+    return {
+      id: id,
+      playerName: playerName,
+      deckId: deckId,
+      deckName: deckName,
+      setLabel: setLabel,
+      scopeKey: scopeKey,
+      correct: correct,
+      total: total,
+      accuracy: accuracy,
+      timeMs: timeMs,
+      avgMsPerQuestion: avgMsPerQuestion,
+      playedAt: playedAt
+    };
+  }
+
+  function sanitizeTestHistory(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const entry = sanitizeTestHistoryEntry(rawList[i]);
+      if (!entry || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      out.push(entry);
+    }
+    out.sort(compareTestRecords);
+    return out.slice(0, MAX_TEST_HISTORY);
+  }
+
+  function addTestHistoryRecord(state, rawEntry) {
+    if (!state || typeof state !== 'object') return null;
+    if (!Array.isArray(state.testHistory)) state.testHistory = [];
+
+    const src = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
+    const entry = sanitizeTestHistoryEntry(Object.assign({}, src, {
+      id: generateId('trec'),
+      playedAt: src.playedAt || Date.now()
+    }));
+    if (!entry) return null;
+
+    state.testHistory.push(entry);
+    state.testHistory.sort(compareTestRecords);
+    if (state.testHistory.length > MAX_TEST_HISTORY) {
+      state.testHistory = state.testHistory.slice(0, MAX_TEST_HISTORY);
+    }
+
+    if (entry.playerName !== '익명' && state.settings && state.settings.quiz) {
+      state.settings.quiz.lastPlayerName = entry.playerName;
+    }
+
+    const rankIdx = state.testHistory.findIndex(function (r) { return r && r.id === entry.id; });
+    const rank = rankIdx >= 0 ? rankIdx + 1 : state.testHistory.length;
+
+    return {
+      entry: entry,
+      rank: rank,
+      totalCount: state.testHistory.length,
+      isTop5: rank > 0 && rank <= 5
+    };
+  }
+
+  function updateTestHistoryPlayerName(state, recordId, playerName) {
+    if (!state || !Array.isArray(state.testHistory) || !recordId) return null;
+    const trimmed = typeof playerName === 'string' ? playerName.trim().slice(0, 40) : '';
+    if (!trimmed) return null;
+    const target = state.testHistory.find(function (r) { return r && r.id === recordId; });
+    if (!target) return null;
+    target.playerName = trimmed;
+    if (state.settings && state.settings.quiz) {
+      state.settings.quiz.lastPlayerName = trimmed;
+    }
+    return target;
+  }
+
+  function getTopTestRecords(state, limit, deckId) {
+    const list = Array.isArray(state && state.testHistory) ? state.testHistory : [];
+    const filterDeckId = typeof deckId === 'string' ? deckId.trim() : '';
+    const filtered = filterDeckId
+      ? list.filter(function (r) { return r && r.deckId === filterDeckId; })
+      : list.slice();
+    filtered.sort(compareTestRecords);
+    const max = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Math.floor(Number(limit)) : 5;
+    return filtered.slice(0, max);
+  }
+
+  function deleteTestHistoryRecord(state, recordId) {
+    if (!state || !Array.isArray(state.testHistory) || !recordId) return false;
+    const before = state.testHistory.length;
+    state.testHistory = state.testHistory.filter(function (r) {
+      return r && r.id !== recordId;
+    });
+    return state.testHistory.length !== before;
+  }
+
+  function clearTestHistory(state) {
+    if (!state || typeof state !== 'object') return;
+    state.testHistory = [];
+  }
+
   function createDefaultState() {
     return {
       version: 1,
@@ -776,6 +910,7 @@
       folders: [],
       decks: [],
       matchHistory: [],
+      testHistory: [],
       settings: {
         fontScale: 'large',
         theme: 'light',
@@ -1013,6 +1148,7 @@
         folders: folders,
         decks: decks,
         matchHistory: matchHistory,
+        testHistory: sanitizeTestHistory(parsed.testHistory),
         settings: {
           fontScale: VALID_FONT_SCALES[rawSettings.fontScale] ? rawSettings.fontScale : 'large',
           theme: VALID_THEMES[rawSettings.theme] ? rawSettings.theme : 'light',
@@ -1924,6 +2060,15 @@
     addMatchHistoryRecord: addMatchHistoryRecord,
     deleteMatchHistoryRecord: deleteMatchHistoryRecord,
     clearMatchHistory: clearMatchHistory,
+    MAX_TEST_HISTORY: MAX_TEST_HISTORY,
+    compareTestRecords: compareTestRecords,
+    sanitizeTestHistoryEntry: sanitizeTestHistoryEntry,
+    sanitizeTestHistory: sanitizeTestHistory,
+    addTestHistoryRecord: addTestHistoryRecord,
+    updateTestHistoryPlayerName: updateTestHistoryPlayerName,
+    getTopTestRecords: getTopTestRecords,
+    deleteTestHistoryRecord: deleteTestHistoryRecord,
+    clearTestHistory: clearTestHistory,
     PASS_ACTIVITIES: PASS_ACTIVITIES,
     createDefaultPassCriteria: createDefaultPassCriteria,
     sanitizePassCriteria: sanitizePassCriteria,
