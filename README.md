@@ -18,7 +18,7 @@
 - **단어 세트 나누기 (`전체` / `10`~`50개씩` / `직접 입력 n개씩`)**:
   - 많은 단어를 한 번에 외우기 부담스러울 때 학습 툴바에서 세트당 단어 수(프리셋 `10`/`15`/`20`/`30`/`50개씩` 또는 임의 정수 `1`~`1000` 직접 입력)와 세트 번호를 선택해 분할 학습 가능
   - 선택된 세트 안의 단어들로 일반 카드 학습과 4종 능동 학습 모드가 모두 연동 진행되며(객관식 오답 보기는 전체 덱에서 확보), `deck.session.setSize`·`deck.session.setIndex`로 `localStorage` 및 GitHub Gist에 자동 영속화
-  - 쪼개진 세트가 **2개 이상**(`totalSets >= 2`)이면 좌측 사이드바 덱 하위에 접이식 `├─`/`└─` **세트 트리**(`deck.setsCollapsed` 영속화)가 표시되어 세트별 범위·`알아요` 진행도(`known/total ✓`) 확인 및 클릭 즉시 전환이 가능하며 상단 세트 드롭다운과 양방향 동기화됨
+  - 쪼개진 세트가 **2개 이상**(`totalSets >= 2`)이면 좌측 사이드바 덱 하위에 접이식 `├─`/`└─` **세트 트리**(`deck.setsCollapsed` 영속화)가 표시되어 세트별 범위 표시 및 클릭 즉시 전환이 가능하며 상단 세트 드롭다운과 양방향 동기화됨
 - **큰 글씨 자동 최적화 & 꽉 찬 대형 카드 뷰**:
   - 학습 화면 최대 너비를 1.5배(`1350px`)로 확대하고 카드 높이 상한을 해제해 뷰포트 가용 영역을 꽉 채우며, 텍스트 길이와 줄 수에 따라 5단계 글씨 크기를 자동 조정(`보통 / 크게 / 아주 크게` 배율 연동)
   - PC(`901px` 이상)에서 좌측 덱 패널을 가로 아코디언 방식으로 접고 펼칠 수 있어(토글 버튼 및 단축키 `[`), 접힘 시 오른쪽 학습·관리 패널을 전체 너비(`max-width: none`)로 확장 (`localStorage` 자동 저장, 모바일 드로어 유지)
@@ -36,7 +36,7 @@
   - `앞→뒤` / `뒤→앞(역방향)` 원클릭 전환
   - Fisher-Yates 기반 `랜덤 섞기` / `원래 순서` 전환
   - `알아요(↑)` / `몰라요(↓)` 자가 채점(현재 카드 유지 및 같은 키 재입력 시 토글 해제, 마지막 카드에서 `→`로 완료 요약 화면 진입), **틀린 카드만 다시 풀기**
-  - 별표 북마크 & 모아보기, 진행률 표시, 브라우저 내장 TTS 음성 읽기(언어 자동 감지)
+  - 별표 북마크 & 모아보기, 진행률 표시, 브라우저 내장 TTS 음성 읽기(언어 자동 감지 · 스피커 버튼 좌측 **`자동` 토글 스위치**, `state.settings.cardAutoTts` 영속화)
   - **강화된 카드 관리 & 학습 중 즉시 편집**:
     - 학습 화면 툴바 `+ 카드 추가` 및 카드 우상단 즉시 삭제(`🗑`, 5초 실행 취소 토스트)
     - 카드 관리 뷰 전체 면 통합 검색 + 상태 필터(`전체`/`알아요`/`몰라요`/`미체크`/`북마크`) 조합
@@ -163,3 +163,7 @@
 ## [2026-12-31 10:52] 업데이트 이력 (Commit ID: 7c13312)
 - **수정 내용**: 좌측 사이드바 `Archives(보관함)` 및 쪼개진 단어 세트 트리 표시 구현 (`js/storage.js`, `js/app.js`, `index.html`, `css/style.css`) — `deck.archived`(원래 `folderId` 보존)·`deck.setsCollapsed`·`state.settings.archivesCollapsed`(기본 접힘) 데이터 모델 및 `setDeckArchived`/`toggleDeckSetsCollapsed`/`getDeckSetSummaries` 추가(`js/sync.js` 자동 양방향 동기화·구버전 호환), 사이드바 최하단 접이식 `📦 Archives (N)` 섹션(덱 1개 이상 시 항상 노출·드래그 보관/복원) 및 각 덱 `📦`/`↩` 버튼·`#deck-rename-modal` 보관 체크박스·활성 덱 보관 시 인접 활성 덱 자동 전환 + 5초 실행 취소(Undo) 구현, 쪼개진 세트가 2개 이상(`totalSets >= 2`)일 때 덱 하위 `├─`/`└─` 트리(`.deck-set-tree`)와 세트별 범위·`알아요` 진행도(`known/total ✓`) 표시 및 클릭 즉시 전환·상단 드롭다운 양방향 동기화 구현
 - **검증 결과**: `node --check` (`js/storage.js`, `js/sync.js`, `js/app.js`, `js/quiz.js`, `js/tts.js`) 구문 오류 0건, Node.js CLI 단위 테스트(`UNIT_TESTS_OK`: `archivesCollapsed` 기본값, `setDeckArchived` 원폴더 유지·활성 덱 전환, `moveDeckByStep`/`moveDeckToTarget` 활성↔보관 그룹 분리·드래그 이동, `getDeckSetSummaries` 1세트 이하 미표시 및 60장/20개씩 3세트 집계, `toggleDeckSetsCollapsed`, `Sync` 직렬화 및 구버전 호환) 및 `#deck-archived-toggle` DOM ID 일치(`DOM_IDS_OK`) 확인
+
+## [2026-12-31 11:25] 업데이트 이력 (Commit ID: 98df29c)
+- **수정 내용**: 사이드바 덱/세트 트리 UI 정리 및 카드 학습 화면 자동 음성 재생 토글 추가 (`js/storage.js`, `js/app.js`, `index.html`, `css/style.css`) — 데스크톱 사이드바 `.deck-item-actions` 호버/포커스 플로팅 오버레이 전환(모바일·터치 인라인 유지) 및 `.deck-item-meta` 1줄 말줄임 적용으로 덱 제목·메타 잘림 해소, 하위 세트 트리 진행 숫자(`0/20`) 제거 및 폴더·보관함 덱 개수 괄호 표기(`CSR (1)`, `📦 Archives (0)`) 통일, 카드 학습 화면 스피커 버튼(`#btn-card-tts`) 좌측에 `자동` 토글 스위치(`#btn-card-auto-tts`, `state.settings.cardAutoTts` `localStorage` 영속화) 추가 및 카드·면 이동/빈칸 공개/셔플·역방향·필터·덱·세트 전환 시 자동 TTS 재생 연동
+- **검증 결과**: `node --check` (`js/storage.js`, `js/app.js`) 구문 오류 0건(`SYNTAX_OK`), Node.js `localStorage` 왕복 테스트(`STORAGE_OK`: `cardAutoTts` 기본값 `false`·저장/복원 `true`·구버전 누락 키 호환), `.deck-set-progress` 완전 제거·`.deck-item-meta` `white-space: nowrap`·`#btn-card-auto-tts` 배치 순서(`posAuto < posTts`) 및 DOM ID 일치(`DOM_OK`) 확인
