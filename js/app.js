@@ -122,6 +122,7 @@
       'app-shell', 'sidebar-backdrop', 'deck-sidebar', 'btn-collapse-sidebar', 'btn-expand-sidebar',
       'btn-close-sidebar', 'btn-open-sidebar',
       'btn-new-deck', 'btn-new-folder', 'deck-list', 'btn-sidebar-upload-txt', 'active-deck-title',
+      'active-deck-actions', 'btn-active-deck-archive', 'btn-active-deck-edit', 'btn-active-deck-delete',
       'view-tabs', 'tab-study', 'tab-manage', 'topbar-study-filters', 'font-scale-control',
       'btn-sync', 'btn-print', 'btn-pass-criteria', 'btn-sidebar-pass-criteria', 'btn-tts-settings', 'btn-help', 'btn-theme-toggle',
       'empty-state', 'btn-empty-paste', 'btn-empty-upload', 'btn-empty-sync',
@@ -1171,7 +1172,7 @@
     item.draggable = true;
 
     item.addEventListener('dragstart', function (e) {
-      if (e.target && e.target.closest && e.target.closest('.deck-item-actions, .deck-tree-toggle, .pass-light-table')) {
+      if (e.target && e.target.closest && e.target.closest('.deck-tree-toggle, .pass-light-table')) {
         e.preventDefault();
         return;
       }
@@ -1263,84 +1264,6 @@
     body.appendChild(selectBtn);
     body.appendChild(createPassLightTable(Storage.getDeckPassOverview(state, deck), false));
 
-    const actions = document.createElement('div');
-    actions.className = 'deck-item-actions';
-
-    const upBtn = document.createElement('button');
-    upBtn.type = 'button';
-    upBtn.className = 'deck-mini-btn';
-    upBtn.title = '위로 이동';
-    upBtn.setAttribute('aria-label', deck.name + ' 위로 이동');
-    upBtn.textContent = '▲';
-    upBtn.disabled = groupPos === 0;
-    upBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      if (Storage.moveDeckByStep(state, deck.id, -1)) {
-        persistState();
-        renderSidebar();
-      }
-    });
-
-    const downBtn = document.createElement('button');
-    downBtn.type = 'button';
-    downBtn.className = 'deck-mini-btn';
-    downBtn.title = '아래로 이동';
-    downBtn.setAttribute('aria-label', deck.name + ' 아래로 이동');
-    downBtn.textContent = '▼';
-    downBtn.disabled = groupPos >= groupLen - 1;
-    downBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      if (Storage.moveDeckByStep(state, deck.id, 1)) {
-        persistState();
-        renderSidebar();
-      }
-    });
-
-    const archiveBtn = document.createElement('button');
-    archiveBtn.type = 'button';
-    archiveBtn.className = 'deck-mini-btn';
-    if (deck.archived) {
-      archiveBtn.title = '보관 해제 (원래 위치로 복원)';
-      archiveBtn.setAttribute('aria-label', deck.name + ' 보관 해제');
-      archiveBtn.textContent = '↩';
-    } else {
-      archiveBtn.title = 'Archives에 보관';
-      archiveBtn.setAttribute('aria-label', deck.name + ' Archives에 보관');
-      archiveBtn.textContent = '📦';
-    }
-    archiveBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      handleToggleDeckArchive(deck.id);
-    });
-
-    const renameBtn = document.createElement('button');
-    renameBtn.type = 'button';
-    renameBtn.className = 'deck-mini-btn';
-    renameBtn.title = '이름 및 폴더 설정';
-    renameBtn.setAttribute('aria-label', deck.name + ' 이름 및 폴더 설정');
-    renameBtn.textContent = '✎';
-    renameBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      openRenameModal(deck.id);
-    });
-
-    const deleteBtn = document.createElement('button');
-    deleteBtn.type = 'button';
-    deleteBtn.className = 'deck-mini-btn danger';
-    deleteBtn.title = '덱 삭제';
-    deleteBtn.setAttribute('aria-label', deck.name + ' 삭제');
-    deleteBtn.textContent = '🗑';
-    deleteBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      handleDeleteDeck(deck.id);
-    });
-
-    actions.appendChild(upBtn);
-    actions.appendChild(downBtn);
-    actions.appendChild(archiveBtn);
-    actions.appendChild(renameBtn);
-    actions.appendChild(deleteBtn);
-
     if (hasSetTree) {
       const treeToggleBtn = document.createElement('button');
       treeToggleBtn.type = 'button';
@@ -1359,7 +1282,6 @@
     }
 
     item.appendChild(body);
-    item.appendChild(actions);
     node.appendChild(item);
 
     if (hasSetTree && !deck.setsCollapsed) {
@@ -1653,7 +1575,7 @@
         if (archivedDecks.length === 0) {
           const emptyNote = document.createElement('div');
           emptyNote.className = 'folder-empty-note';
-          emptyNote.textContent = '보관된 덱이 없습니다. 덱의 📦 버튼이나 드래그로 보관할 수 있습니다.';
+          emptyNote.textContent = '보관된 덱이 없습니다. 상단 제목 옆 📦 버튼이나 드래그로 보관할 수 있습니다.';
           archWrap.appendChild(emptyNote);
         } else {
           archivedDecks.forEach(function (deck, idx) {
@@ -2342,6 +2264,7 @@
     if (!deck) {
       dom['btn-print'].disabled = true;
       dom['active-deck-title'].textContent = '플래시카드';
+      if (dom['active-deck-actions']) dom['active-deck-actions'].classList.add('hidden');
       dom['view-tabs'].classList.add('hidden');
       dom['topbar-study-filters'].classList.add('hidden');
       dom['empty-state'].classList.remove('hidden');
@@ -2352,6 +2275,26 @@
 
     dom['btn-print'].disabled = deck.cards.length === 0;
     dom['active-deck-title'].textContent = deck.name;
+    if (dom['active-deck-actions']) {
+      dom['active-deck-actions'].classList.remove('hidden');
+    }
+    if (dom['btn-active-deck-archive']) {
+      if (deck.archived) {
+        dom['btn-active-deck-archive'].textContent = '↩';
+        dom['btn-active-deck-archive'].title = '보관 해제 (원래 위치로 복원)';
+        dom['btn-active-deck-archive'].setAttribute('aria-label', deck.name + ' 보관 해제');
+      } else {
+        dom['btn-active-deck-archive'].textContent = '📦';
+        dom['btn-active-deck-archive'].title = 'Archives에 보관';
+        dom['btn-active-deck-archive'].setAttribute('aria-label', deck.name + ' Archives에 보관');
+      }
+    }
+    if (dom['btn-active-deck-edit']) {
+      dom['btn-active-deck-edit'].setAttribute('aria-label', deck.name + ' 이름 및 폴더 설정');
+    }
+    if (dom['btn-active-deck-delete']) {
+      dom['btn-active-deck-delete'].setAttribute('aria-label', deck.name + ' 삭제');
+    }
     dom['view-tabs'].classList.remove('hidden');
     dom['topbar-study-filters'].classList.toggle('hidden', currentTab !== 'study');
     dom['empty-state'].classList.add('hidden');
@@ -6456,6 +6399,21 @@
     dom['btn-sync'].addEventListener('click', function () {
       openSyncModal('cloud');
     });
+    if (dom['btn-active-deck-archive']) {
+      dom['btn-active-deck-archive'].addEventListener('click', function () {
+        if (state.activeDeckId) handleToggleDeckArchive(state.activeDeckId);
+      });
+    }
+    if (dom['btn-active-deck-edit']) {
+      dom['btn-active-deck-edit'].addEventListener('click', function () {
+        if (state.activeDeckId) openRenameModal(state.activeDeckId);
+      });
+    }
+    if (dom['btn-active-deck-delete']) {
+      dom['btn-active-deck-delete'].addEventListener('click', function () {
+        if (state.activeDeckId) handleDeleteDeck(state.activeDeckId);
+      });
+    }
     dom['btn-print'].addEventListener('click', openPrintModal);
     if (dom['btn-pass-criteria']) {
       dom['btn-pass-criteria'].addEventListener('click', function () {

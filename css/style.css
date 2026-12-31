@@ -986,47 +986,6 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
-.deck-item-actions {
-  position: absolute;
-  right: 6px;
-  top: 4px;
-  display: none;
-  align-items: center;
-  gap: 1px;
-  padding: 2px 4px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-  z-index: 2;
-}
-
-.deck-item:hover .deck-item-actions,
-.deck-item:focus-within .deck-item-actions {
-  display: flex;
-}
-
-@media (hover: none) {
-  .deck-item {
-    flex-wrap: wrap;
-  }
-
-  .deck-item-body {
-    min-width: 110px;
-  }
-
-  .deck-item-actions {
-    position: static;
-    transform: none;
-    display: flex;
-    background: none;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    margin-left: auto;
-  }
-}
-
 .deck-mini-btn {
   background: none;
   border: none;
@@ -1122,6 +1081,20 @@ select:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 320px;
+}
+
+.active-deck-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.active-deck-actions .deck-mini-btn {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px 5px;
+  font-size: 0.86rem;
 }
 
 .topbar-study-filters {
@@ -3115,25 +3088,6 @@ kbd {
     opacity: 1;
   }
 
-  .deck-item {
-    flex-wrap: wrap;
-  }
-
-  .deck-item-body {
-    min-width: 110px;
-  }
-
-  .deck-item-actions {
-    position: static;
-    transform: none;
-    display: flex;
-    background: none;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    margin-left: auto;
-  }
-
   .deck-set-item {
     min-height: 36px;
   }
@@ -3161,6 +3115,11 @@ kbd {
   .deck-heading {
     max-width: none;
     font-size: 1rem;
+  }
+
+  .active-deck-actions .deck-mini-btn {
+    min-width: 34px;
+    min-height: 34px;
   }
 
   .topbar-icons {
