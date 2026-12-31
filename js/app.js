@@ -128,7 +128,7 @@
       'btn-retry-unknown', 'comp-retry-count', 'btn-restart-shuffle', 'btn-restart-all', 'btn-retry-bookmarked', 'btn-back-to-last',
       'card-stage', 'flashcard', 'card-watermark', 'card-word-counter', 'card-reverse-badge', 'card-status-chip',
       'study-set-size', 'study-set-custom-wrap', 'study-set-custom-input', 'study-set-index',
-      'btn-card-tts', 'btn-card-bookmark', 'btn-card-edit', 'btn-card-delete',
+      'btn-card-auto-tts', 'btn-card-tts', 'btn-card-bookmark', 'btn-card-edit', 'btn-card-delete',
       'card-face-steps', 'card-body', 'card-text', 'card-hint',
       'btn-prev', 'btn-unknown', 'btn-flip', 'label-flip', 'btn-known', 'btn-next', 'label-next',
       'manage-view', 'manage-search', 'btn-manage-add-one', 'btn-manage-paste',
@@ -298,6 +298,7 @@
       dom['btn-pres-tts'].classList.remove('hidden');
       dom['pres-auto-tts-row'].classList.remove('hidden');
     }
+    syncCardAutoTtsUI();
 
     dom['tts-lang-front'].value = state.settings.ttsLangFront;
     dom['tts-lang-back'].value = state.settings.ttsLangBack;
@@ -774,6 +775,7 @@
       renderSidebar();
     } else {
       renderAll();
+      maybeAutoSpeakCardSide();
     }
   }
 
@@ -982,12 +984,10 @@
       treeWrap.setAttribute('aria-label', deck.name + ' 쪼개진 단어 세트');
 
       summaries.forEach(function (s) {
-        const isComplete = s.total > 0 && s.known === s.total;
         const setBtn = document.createElement('button');
         setBtn.type = 'button';
         setBtn.className = 'deck-set-item'
-          + (deck.id === state.activeDeckId && s.isActive ? ' active' : '')
-          + (isComplete ? ' is-complete' : '');
+          + (deck.id === state.activeDeckId && s.isActive ? ' active' : '');
         setBtn.addEventListener('click', function () {
           selectDeckSet(deck.id, s.index);
         });
@@ -996,12 +996,7 @@
         labelSpan.className = 'deck-set-label';
         labelSpan.textContent = '세트 ' + (s.index + 1) + ' (' + s.start + '–' + s.end + ')';
 
-        const progSpan = document.createElement('span');
-        progSpan.className = 'deck-set-progress tabular-nums';
-        progSpan.textContent = s.known + '/' + s.total + (isComplete ? ' ✓' : '');
-
         setBtn.appendChild(labelSpan);
-        setBtn.appendChild(progSpan);
         treeWrap.appendChild(setBtn);
       });
 
@@ -1101,7 +1096,7 @@
         fName.textContent = folder.name;
         const fCount = document.createElement('span');
         fCount.className = 'folder-count tabular-nums';
-        fCount.textContent = String(groupDecks.length);
+        fCount.textContent = '(' + groupDecks.length + ')';
 
         toggleBtn.appendChild(arrow);
         toggleBtn.appendChild(fName);
@@ -1252,7 +1247,7 @@
       archName.textContent = '📦 Archives';
       const archCount = document.createElement('span');
       archCount.className = 'folder-count tabular-nums';
-      archCount.textContent = String(archivedDecks.length);
+      archCount.textContent = '(' + archivedDecks.length + ')';
 
       archToggleBtn.appendChild(archArrow);
       archToggleBtn.appendChild(archName);
@@ -2002,6 +1997,7 @@
     persistState();
     closeSidebar();
     renderAll();
+    maybeAutoSpeakCardSide();
   }
 
   function handleDeleteDeck(deckId) {
@@ -2077,6 +2073,7 @@
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('flip');
+    maybeAutoSpeakCardSide();
   }
 
   function advanceCardFace() {
@@ -2096,6 +2093,7 @@
       deck.updatedAt = Date.now();
       persistState();
       renderStudyView(deck);
+      maybeAutoSpeakCardSide();
       return;
     }
 
@@ -2108,6 +2106,7 @@
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('flip');
+    maybeAutoSpeakCardSide();
   }
 
   function flipCard() {
@@ -2128,6 +2127,7 @@
       persistState();
       renderAll();
       triggerCardAnimation('reveal');
+      maybeAutoSpeakCardSide();
       return;
     }
     if (deck.session.index <= 0) return;
@@ -2140,6 +2140,7 @@
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('reveal');
+    maybeAutoSpeakCardSide();
   }
 
   function goNext() {
@@ -2164,6 +2165,7 @@
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('reveal');
+    maybeAutoSpeakCardSide();
   }
 
   function rateCurrentCard(newStatus) {
@@ -2186,6 +2188,30 @@
     deck.updatedAt = Date.now();
     persistState();
     renderAll();
+  }
+
+  function isCardAutoTtsEnabled() {
+    return Boolean(TTS && TTS.isSupported() && state && state.settings && state.settings.cardAutoTts);
+  }
+
+  function syncCardAutoTtsUI() {
+    const btn = dom['btn-card-auto-tts'];
+    if (!btn) return;
+    const supported = Boolean(TTS && TTS.isSupported());
+    btn.classList.toggle('hidden', !supported);
+    if (!supported) return;
+    const enabled = isCardAutoTtsEnabled();
+    btn.classList.toggle('active', enabled);
+    btn.setAttribute('aria-checked', String(enabled));
+    btn.title = enabled ? '카드 자동 음성 재생 켜짐 (클릭하여 끄기)' : '카드 자동 음성 재생 꺼짐 (클릭하여 켜기)';
+  }
+
+  function maybeAutoSpeakCardSide() {
+    if (!isCardAutoTtsEnabled()) return;
+    if (currentTab !== 'study' || activeActivity !== 'cards' || presentation.active || isAnyModalOpen()) return;
+    const deck = Storage.getActiveDeck(state);
+    if (!getCurrentCard(deck)) return;
+    speakCurrentSide();
   }
 
   function speakCurrentSide() {
@@ -2231,6 +2257,7 @@
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('reveal');
+    maybeAutoSpeakCardSide();
   }
 
   function toggleReverse() {
@@ -2251,6 +2278,7 @@
     } else {
       showToast(deck.session.reverseMode ? '뒤→앞(역방향) 모드로 전환했습니다.' : '앞→뒤 모드로 전환했습니다.');
     }
+    maybeAutoSpeakCardSide();
   }
 
   function setFilterMode(mode, shouldShuffle) {
@@ -2269,6 +2297,7 @@
     persistState();
     renderStudyView(deck);
     renderSidebar();
+    maybeAutoSpeakCardSide();
   }
 
   function resetUnknownCards() {
@@ -2345,6 +2374,7 @@
       startQuizMode(activeActivity);
     } else {
       renderStudyView(deck);
+      maybeAutoSpeakCardSide();
     }
     renderSidebar();
   }
@@ -5733,6 +5763,7 @@
           startQuizMode(activeActivity);
         } else {
           renderStudyView(deck);
+          maybeAutoSpeakCardSide();
         }
         renderSidebar();
       });
@@ -6058,6 +6089,22 @@
       flipCard();
     });
 
+    if (dom['btn-card-auto-tts']) {
+      dom['btn-card-auto-tts'].addEventListener('click', function (e) {
+        e.stopPropagation();
+        const nextEnabled = !Boolean(state.settings.cardAutoTts);
+        state.settings.cardAutoTts = nextEnabled;
+        persistState({ skipAutoSync: true });
+        syncCardAutoTtsUI();
+        if (nextEnabled) {
+          showToast('카드 자동 음성 재생을 켰습니다.');
+          maybeAutoSpeakCardSide();
+        } else {
+          TTS.stop();
+          showToast('카드 자동 음성 재생을 껐습니다.');
+        }
+      });
+    }
     dom['btn-card-tts'].addEventListener('click', function (e) {
       e.stopPropagation();
       speakCurrentSide();

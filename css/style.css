@@ -410,7 +410,7 @@ select:focus-visible {
 }
 
 .deck-tree-toggle {
-  width: 20px;
+  width: 18px;
   min-height: 28px;
   padding: 0;
   background: none;
@@ -431,6 +431,7 @@ select:focus-visible {
 }
 
 .deck-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -471,7 +472,7 @@ select:focus-visible {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 6px;
   width: 100%;
   min-height: 30px;
@@ -529,17 +530,6 @@ select:focus-visible {
   min-width: 0;
 }
 
-.deck-set-progress {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.deck-set-item.is-complete .deck-set-progress {
-  color: var(--color-known);
-}
-
 .archives-group {
   margin-top: 8px;
   padding-top: 8px;
@@ -590,7 +580,7 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
+  width: 16px;
   min-height: 28px;
   color: var(--text-muted);
   font-size: 0.9rem;
@@ -632,19 +622,51 @@ select:focus-visible {
 .deck-item-meta {
   font-size: 0.76rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .deck-item-actions {
-  display: flex;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
   align-items: center;
   gap: 1px;
-  opacity: 0.75;
-  flex-shrink: 0;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  z-index: 2;
 }
 
 .deck-item:hover .deck-item-actions,
-.deck-item.active .deck-item-actions {
-  opacity: 1;
+.deck-item:focus-within .deck-item-actions {
+  display: flex;
+}
+
+@media (hover: none) {
+  .deck-item {
+    flex-wrap: wrap;
+  }
+
+  .deck-item-select {
+    min-width: 110px;
+  }
+
+  .deck-item-actions {
+    position: static;
+    transform: none;
+    display: flex;
+    background: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    margin-left: auto;
+  }
 }
 
 .deck-mini-btn {
@@ -1438,6 +1460,64 @@ select:focus-visible {
   background: var(--accent-front-soft);
   border-color: var(--accent-front);
   color: var(--accent-front);
+}
+
+.card-auto-tts-btn {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.card-auto-tts-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.card-auto-tts-btn.active {
+  background: var(--accent-front-soft);
+  border-color: var(--accent-front);
+  color: var(--accent-front);
+}
+
+.card-auto-tts-track {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--border-strong, var(--border-color));
+  transition: background-color 160ms ease;
+  flex-shrink: 0;
+}
+
+.card-auto-tts-btn.active .card-auto-tts-track {
+  background: var(--accent-front);
+}
+
+.card-auto-tts-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 160ms ease;
+}
+
+.card-auto-tts-btn.active .card-auto-tts-thumb {
+  transform: translateX(13px);
 }
 
 .card-body {
@@ -2628,6 +2708,11 @@ kbd {
     min-height: 44px;
   }
 
+  .card-auto-tts-btn {
+    min-height: 44px;
+    padding: 0 8px;
+  }
+
   .pill-btn,
   .tool-btn {
     min-height: 44px;
@@ -2676,6 +2761,13 @@ kbd {
   }
 
   .deck-item-actions {
+    position: static;
+    transform: none;
+    display: flex;
+    background: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
     margin-left: auto;
   }
 
@@ -2740,6 +2832,11 @@ kbd {
   .order-mini-btn {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  .card-auto-tts-btn {
+    min-height: 44px;
+    padding: 0 8px;
   }
 
   .card-top-actions {
