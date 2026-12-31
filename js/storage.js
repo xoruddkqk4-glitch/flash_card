@@ -264,8 +264,65 @@
   const VALID_MATCH_GOALS = { 0: true, 5: true, 10: true, 15: true, 20: true, 30: true };
   const MAX_MATCH_HISTORY = 200;
   const MAX_TEST_HISTORY = 200;
+  const TOMBSTONE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+  const TOMBSTONE_MAX_ENTRIES = 500;
+  const TOMBSTONE_BUCKETS = ['decks', 'folders', 'matchHistory', 'testHistory'];
   const PASS_ACTIVITIES = ['meaning', 'cloze', 'match', 'test'];
   const PASS_SCOPE_RE = /^(?:all|set:\d+:\d+)$/;
+
+  function createDefaultDeletedItems() {
+    return {
+      decks: {},
+      folders: {},
+      matchHistory: {},
+      testHistory: {}
+    };
+  }
+
+  function sanitizeDeletedItems(raw) {
+    const out = createDefaultDeletedItems();
+    if (!raw || typeof raw !== 'object') return out;
+    const cutoff = Date.now() - TOMBSTONE_MAX_AGE_MS;
+
+    TOMBSTONE_BUCKETS.forEach(function (bucket) {
+      const src = raw[bucket];
+      if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+      const pairs = [];
+      Object.keys(src).forEach(function (key) {
+        if (!key || typeof key !== 'string') return;
+        const ts = Number(src[key]);
+        if (!Number.isFinite(ts) || ts <= 0) return;
+        const rounded = Math.round(ts);
+        if (rounded < cutoff) return;
+        pairs.push([key, rounded]);
+      });
+      pairs.sort(function (a, b) { return b[1] - a[1]; });
+      const limit = Math.min(pairs.length, TOMBSTONE_MAX_ENTRIES);
+      for (let i = 0; i < limit; i++) {
+        out[bucket][pairs[i][0]] = pairs[i][1];
+      }
+    });
+
+    return out;
+  }
+
+  function recordDeletion(state, bucket, id, deletedAt) {
+    if (!state || typeof state !== 'object') return false;
+    if (TOMBSTONE_BUCKETS.indexOf(bucket) === -1) return false;
+    const key = typeof id === 'string' ? id.trim() : '';
+    if (!key) return false;
+    if (!state.deletedItems || typeof state.deletedItems !== 'object') {
+      state.deletedItems = createDefaultDeletedItems();
+    }
+    if (!state.deletedItems[bucket] || typeof state.deletedItems[bucket] !== 'object') {
+      state.deletedItems[bucket] = {};
+    }
+    const rawTs = Number(deletedAt);
+    const ts = Number.isFinite(rawTs) && rawTs > 0 ? Math.round(rawTs) : Date.now();
+    const prev = Number(state.deletedItems[bucket][key]) || 0;
+    state.deletedItems[bucket][key] = Math.max(prev, ts);
+    return true;
+  }
 
   function createDefaultPassCriteria() {
     return {
@@ -762,11 +819,21 @@
     state.matchHistory = state.matchHistory.filter(function (r) {
       return r && r.id !== recordId;
     });
-    return state.matchHistory.length !== before;
+    if (state.matchHistory.length !== before) {
+      recordDeletion(state, 'matchHistory', recordId);
+      return true;
+    }
+    return false;
   }
 
   function clearMatchHistory(state) {
     if (!state || typeof state !== 'object') return;
+    if (Array.isArray(state.matchHistory) && state.matchHistory.length > 0) {
+      const now = Date.now();
+      state.matchHistory.forEach(function (r) {
+        if (r && r.id) recordDeletion(state, 'matchHistory', r.id, now);
+      });
+    }
     state.matchHistory = [];
   }
 
@@ -794,6 +861,8 @@
     const avgMsPerQuestion = Math.max(1, Math.round(timeMs / total));
     const rawPlayedAt = Number(raw.playedAt);
     const playedAt = Number.isFinite(rawPlayedAt) && rawPlayedAt > 0 ? Math.round(rawPlayedAt) : Date.now();
+    const rawUpdatedAt = Number(raw.updatedAt);
+    const updatedAt = Number.isFinite(rawUpdatedAt) && rawUpdatedAt > 0 ? Math.round(rawUpdatedAt) : playedAt;
 
     const playerName = (typeof raw.playerName === 'string' ? raw.playerName.trim().slice(0, 40) : '') || '익명';
     const deckId = typeof raw.deckId === 'string' ? raw.deckId.trim() : '';
@@ -815,7 +884,8 @@
       accuracy: accuracy,
       timeMs: timeMs,
       avgMsPerQuestion: avgMsPerQuestion,
-      playedAt: playedAt
+      playedAt: playedAt,
+      updatedAt: updatedAt
     };
   }
 
@@ -872,6 +942,7 @@
     const target = state.testHistory.find(function (r) { return r && r.id === recordId; });
     if (!target) return null;
     target.playerName = trimmed;
+    target.updatedAt = Date.now();
     if (state.settings && state.settings.quiz) {
       state.settings.quiz.lastPlayerName = trimmed;
     }
@@ -895,11 +966,21 @@
     state.testHistory = state.testHistory.filter(function (r) {
       return r && r.id !== recordId;
     });
-    return state.testHistory.length !== before;
+    if (state.testHistory.length !== before) {
+      recordDeletion(state, 'testHistory', recordId);
+      return true;
+    }
+    return false;
   }
 
   function clearTestHistory(state) {
     if (!state || typeof state !== 'object') return;
+    if (Array.isArray(state.testHistory) && state.testHistory.length > 0) {
+      const now = Date.now();
+      state.testHistory.forEach(function (r) {
+        if (r && r.id) recordDeletion(state, 'testHistory', r.id, now);
+      });
+    }
     state.testHistory = [];
   }
 
@@ -911,6 +992,7 @@
       decks: [],
       matchHistory: [],
       testHistory: [],
+      deletedItems: createDefaultDeletedItems(),
       settings: {
         fontScale: 'large',
         theme: 'light',
@@ -935,7 +1017,10 @@
     return {
       id: typeof rawFolder.id === 'string' && rawFolder.id.trim() ? rawFolder.id.trim() : generateId('folder'),
       name: name,
-      collapsed: Boolean(rawFolder.collapsed)
+      collapsed: Boolean(rawFolder.collapsed),
+      updatedAt: typeof rawFolder.updatedAt === 'number' && Number.isFinite(rawFolder.updatedAt) && rawFolder.updatedAt > 0
+        ? Math.round(rawFolder.updatedAt)
+        : 0
     };
   }
 
@@ -1149,6 +1234,7 @@
         decks: decks,
         matchHistory: matchHistory,
         testHistory: sanitizeTestHistory(parsed.testHistory),
+        deletedItems: sanitizeDeletedItems(parsed.deletedItems),
         settings: {
           fontScale: VALID_FONT_SCALES[rawSettings.fontScale] ? rawSettings.fontScale : 'large',
           theme: VALID_THEMES[rawSettings.theme] ? rawSettings.theme : 'light',
@@ -1418,7 +1504,8 @@
     const folder = {
       id: generateId('folder'),
       name: trimmed,
-      collapsed: false
+      collapsed: false,
+      updatedAt: Date.now()
     };
     state.folders.push(folder);
     return folder;
@@ -1430,6 +1517,7 @@
     for (let i = 0; i < state.folders.length; i++) {
       if (state.folders[i].id === folderId) {
         state.folders[i].name = trimmed;
+        state.folders[i].updatedAt = Date.now();
         return true;
       }
     }
@@ -1441,6 +1529,7 @@
     const idx = state.folders.findIndex(function (f) { return f.id === folderId; });
     if (idx === -1) return false;
     state.folders.splice(idx, 1);
+    recordDeletion(state, 'folders', folderId);
 
     const now = Date.now();
     if (Array.isArray(state.decks)) {
@@ -1672,6 +1761,7 @@
     const idx = state.decks.findIndex(function (d) { return d.id === deckId; });
     if (idx === -1) return false;
     state.decks.splice(idx, 1);
+    recordDeletion(state, 'decks', deckId);
     if (state.activeDeckId === deckId) {
       if (state.decks.length === 0) {
         state.activeDeckId = null;
@@ -1983,14 +2073,28 @@
     return {
       activeDeckId: state && state.activeDeckId ? state.activeDeckId : null,
       folders: JSON.parse(JSON.stringify(Array.isArray(state && state.folders) ? state.folders : [])),
-      decks: JSON.parse(JSON.stringify(Array.isArray(state && state.decks) ? state.decks : []))
+      decks: JSON.parse(JSON.stringify(Array.isArray(state && state.decks) ? state.decks : [])),
+      deletedItems: JSON.parse(JSON.stringify(sanitizeDeletedItems(state && state.deletedItems)))
     };
   }
 
   function restoreUndoSnapshot(state, snapshot) {
     if (!state || !snapshot || typeof snapshot !== 'object') return false;
+    const prevDeleted = sanitizeDeletedItems(state.deletedItems);
+    const now = Date.now();
     state.folders = JSON.parse(JSON.stringify(Array.isArray(snapshot.folders) ? snapshot.folders : []));
     state.decks = JSON.parse(JSON.stringify(Array.isArray(snapshot.decks) ? snapshot.decks : []));
+    state.deletedItems = sanitizeDeletedItems(snapshot.deletedItems);
+    state.folders.forEach(function (f) {
+      if (f && f.id && prevDeleted.folders[f.id]) {
+        f.updatedAt = now;
+      }
+    });
+    state.decks.forEach(function (d) {
+      if (d && d.id && prevDeleted.decks[d.id]) {
+        d.updatedAt = now;
+      }
+    });
     state.activeDeckId = snapshot.activeDeckId || (state.decks.length > 0 ? state.decks[0].id : null);
     return true;
   }
@@ -2069,6 +2173,9 @@
     getTopTestRecords: getTopTestRecords,
     deleteTestHistoryRecord: deleteTestHistoryRecord,
     clearTestHistory: clearTestHistory,
+    createDefaultDeletedItems: createDefaultDeletedItems,
+    sanitizeDeletedItems: sanitizeDeletedItems,
+    recordDeletion: recordDeletion,
     PASS_ACTIVITIES: PASS_ACTIVITIES,
     createDefaultPassCriteria: createDefaultPassCriteria,
     sanitizePassCriteria: sanitizePassCriteria,

@@ -1031,24 +1031,54 @@
             <input id="sync-gist-id-input" class="input" type="text" placeholder="예: a1b2c3d4e5f6... 또는 Gist URL">
           </div>
 
-          <div class="form-row">
-            <label class="checkbox-row" for="sync-auto-toggle">
-              <input id="sync-auto-toggle" type="checkbox">
-              <span>카드 수정·채점 후 자동으로 클라우드에 저장 (2.5초 후 업로드)</span>
+          <div class="sync-auto-box">
+            <label class="checkbox-row" for="sync-auto-pull-toggle">
+              <input id="sync-auto-pull-toggle" type="checkbox">
+              <span>웹앱 실행 시 자동으로 클라우드에서 불러오기</span>
+            </label>
+            <div class="sync-sub-row">
+              <label class="field-label" for="sync-auto-pull-strategy">시작 시 불러오기 방식</label>
+              <select id="sync-auto-pull-strategy" class="input">
+                <option value="merge">스마트 병합 (추천 — 최신 수정·삭제 이력·기록 병합)</option>
+                <option value="replace">클라우드로 전체 덮어쓰기 (replace)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label class="field-label" for="sync-auto-mode">
+                자동 저장 방식 <span class="field-hint">(저장 전 자동 pull → merge → push)</span>
+              </label>
+              <select id="sync-auto-mode" class="input">
+                <option value="interval">주기적 자동 저장 (n분마다 · 변경 시 업로드)</option>
+                <option value="immediate">변경 즉시 자동 저장 (2.5초 후 업로드)</option>
+                <option value="off">자동 저장 끄기 (수동 저장만)</option>
+              </select>
+            </div>
+            <div id="sync-auto-interval-row" class="sync-sub-row">
+              <label class="field-label" for="sync-auto-interval-input">자동 저장 주기</label>
+              <div class="sync-interval-wrap">
+                <input id="sync-auto-interval-input" class="input sync-interval-input" type="number" min="1" max="120" step="1" value="5">
+                <span class="sync-inline-hint">분마다 (기본 5분 · 변경 사항이 있을 때만 저장)</span>
+              </div>
+            </div>
+
+            <label class="checkbox-row" for="sync-unload-toggle">
+              <input id="sync-unload-toggle" type="checkbox">
+              <span>탭을 닫거나 전환할 때 미저장 변경분 최종 저장</span>
             </label>
           </div>
 
           <div class="form-row">
             <label class="field-label" for="sync-merge-strategy">불러오기 방식</label>
             <select id="sync-merge-strategy" class="input">
-              <option value="merge">스마트 병합 (추천 — 최신 수정 덱 반영 · 로컬 덱 보존)</option>
+              <option value="merge">스마트 병합 (추천 — 최신 수정·삭제 이력·기록 병합)</option>
               <option value="append">새 덱으로 추가 (기존 덱 유지)</option>
               <option value="replace">온라인 덱으로 전체 덮어쓰기</option>
             </select>
           </div>
 
           <div class="sync-actions-row">
-            <button id="btn-sync-push" class="btn btn-primary" type="button">☁ 클라우드에 올리기 (저장)</button>
+            <button id="btn-sync-push" class="btn btn-primary" type="button">☁ 클라우드에 올리기 (병합 후 저장)</button>
             <button id="btn-sync-pull" class="btn btn-secondary" type="button">⬇ 클라우드에서 불러오기</button>
             <button id="btn-sync-disconnect" class="btn btn-ghost danger-text" type="button">연결 해제</button>
           </div>

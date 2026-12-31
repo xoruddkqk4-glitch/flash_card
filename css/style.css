@@ -2499,6 +2499,7 @@ kbd {
 }
 
 .sync-trigger-btn.is-connected::after,
+.sync-trigger-btn.is-dirty::after,
 .sync-trigger-btn.is-syncing::after {
   content: "";
   position: absolute;
@@ -2512,6 +2513,10 @@ kbd {
 
 .sync-trigger-btn.is-connected::after {
   background: var(--color-known);
+}
+
+.sync-trigger-btn.is-dirty::after {
+  background: #d97706;
 }
 
 .sync-trigger-btn.is-syncing::after {
@@ -2589,6 +2594,45 @@ kbd {
   accent-color: var(--accent-front);
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.sync-auto-box {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sync-auto-box .form-row {
+  margin-bottom: 0;
+}
+
+.sync-sub-row {
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sync-interval-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-interval-input {
+  width: 84px;
+  text-align: center;
+}
+
+.sync-inline-hint {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
 }
 
 .sync-actions-row {
@@ -3378,6 +3422,10 @@ kbd {
   .sync-connect-row {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .sync-sub-row {
+    padding-left: 0;
   }
 
   .sync-connect-row .btn,

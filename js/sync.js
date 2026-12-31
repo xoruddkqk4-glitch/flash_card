@@ -9,6 +9,28 @@
   const GIST_FILENAME = 'flashcard_decks_v1.json';
   const GITHUB_API_BASE = 'https://api.github.com/gists';
   const CONNECT_CODE_PREFIX = 'FC1:';
+  const VALID_AUTO_SYNC_MODES = { off: true, interval: true, immediate: true };
+  const VALID_PULL_STRATEGIES = { merge: true, replace: true };
+  const DEFAULT_INTERVAL_MIN = 5;
+  const MIN_INTERVAL_MIN = 1;
+  const MAX_INTERVAL_MIN = 120;
+  const KEEPALIVE_MAX_BYTES = 60000;
+
+  function sanitizeIntervalMin(val) {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n) || n <= 0) return DEFAULT_INTERVAL_MIN;
+    return Math.max(MIN_INTERVAL_MIN, Math.min(MAX_INTERVAL_MIN, n));
+  }
+
+  function getUtf8ByteLength(str) {
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(str).length;
+    }
+    if (typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function') {
+      return Buffer.byteLength(str, 'utf8');
+    }
+    return str.length * 2;
+  }
 
   function getStorage() {
     if (root.FlashcardApp && root.FlashcardApp.Storage) {
@@ -24,7 +46,12 @@
     return {
       token: '',
       gistId: '',
-      autoSync: false,
+      autoSync: true,
+      autoSyncMode: 'interval',
+      autoSyncIntervalMin: DEFAULT_INTERVAL_MIN,
+      autoPullOnLoad: true,
+      autoPullStrategy: 'merge',
+      autoSyncOnUnload: true,
       lastSyncedAt: 0
     };
   }
@@ -39,10 +66,22 @@
       if (!parsed || typeof parsed !== 'object') return fallback;
 
       const lastSyncedAt = Number(parsed.lastSyncedAt);
+      const autoSyncMode = VALID_AUTO_SYNC_MODES[parsed.autoSyncMode]
+        ? parsed.autoSyncMode
+        : 'interval';
+      const autoPullStrategy = VALID_PULL_STRATEGIES[parsed.autoPullStrategy]
+        ? parsed.autoPullStrategy
+        : 'merge';
+
       return {
         token: typeof parsed.token === 'string' ? parsed.token.trim() : '',
         gistId: extractGistId(parsed.gistId),
-        autoSync: Boolean(parsed.autoSync),
+        autoSync: autoSyncMode !== 'off',
+        autoSyncMode: autoSyncMode,
+        autoSyncIntervalMin: sanitizeIntervalMin(parsed.autoSyncIntervalMin),
+        autoPullOnLoad: typeof parsed.autoPullOnLoad === 'boolean' ? parsed.autoPullOnLoad : true,
+        autoPullStrategy: autoPullStrategy,
+        autoSyncOnUnload: typeof parsed.autoSyncOnUnload === 'boolean' ? parsed.autoSyncOnUnload : true,
         lastSyncedAt: Number.isFinite(lastSyncedAt) && lastSyncedAt > 0 ? lastSyncedAt : 0
       };
     } catch (err) {
@@ -51,11 +90,24 @@
   }
 
   function saveConfig(cfg) {
+    const src = cfg && typeof cfg === 'object' ? cfg : {};
+    let autoSyncMode = VALID_AUTO_SYNC_MODES[src.autoSyncMode] ? src.autoSyncMode : null;
+    if (!autoSyncMode) {
+      autoSyncMode = src.autoSync === false ? 'off' : 'interval';
+    }
+    const autoPullStrategy = VALID_PULL_STRATEGIES[src.autoPullStrategy]
+      ? src.autoPullStrategy
+      : 'merge';
     const data = {
-      token: cfg && typeof cfg.token === 'string' ? cfg.token.trim() : '',
-      gistId: extractGistId(cfg && cfg.gistId),
-      autoSync: Boolean(cfg && cfg.autoSync),
-      lastSyncedAt: cfg && Number.isFinite(Number(cfg.lastSyncedAt)) ? Number(cfg.lastSyncedAt) : 0
+      token: typeof src.token === 'string' ? src.token.trim() : '',
+      gistId: extractGistId(src.gistId),
+      autoSync: autoSyncMode !== 'off',
+      autoSyncMode: autoSyncMode,
+      autoSyncIntervalMin: sanitizeIntervalMin(src.autoSyncIntervalMin),
+      autoPullOnLoad: typeof src.autoPullOnLoad === 'boolean' ? src.autoPullOnLoad : true,
+      autoPullStrategy: autoPullStrategy,
+      autoSyncOnUnload: typeof src.autoSyncOnUnload === 'boolean' ? src.autoSyncOnUnload : true,
+      lastSyncedAt: Number.isFinite(Number(src.lastSyncedAt)) ? Number(src.lastSyncedAt) : 0
     };
     try {
       if (typeof localStorage === 'undefined') return { ok: false, error: 'localStorage unavailable' };
@@ -182,7 +234,60 @@
     }
   }
 
+  function getSanitizeDeletedFn() {
+    const Storage = getStorage();
+    if (Storage && typeof Storage.sanitizeDeletedItems === 'function') {
+      return Storage.sanitizeDeletedItems;
+    }
+    return function () {
+      return { decks: {}, folders: {}, matchHistory: {}, testHistory: {} };
+    };
+  }
+
+  function mergeTombstoneMaps(localDel, remoteDel) {
+    const sanitizeDeleted = getSanitizeDeletedFn();
+    const l = sanitizeDeleted(localDel);
+    const r = sanitizeDeleted(remoteDel);
+    const merged = { decks: {}, folders: {}, matchHistory: {}, testHistory: {} };
+    ['decks', 'folders', 'matchHistory', 'testHistory'].forEach(function (bucket) {
+      const lb = l[bucket] || {};
+      const rb = r[bucket] || {};
+      Object.keys(lb).forEach(function (k) {
+        merged[bucket][k] = lb[k];
+      });
+      Object.keys(rb).forEach(function (k) {
+        merged[bucket][k] = Math.max(merged[bucket][k] || 0, rb[k]);
+      });
+    });
+    return sanitizeDeleted(merged);
+  }
+
+  function mergeHistoryWithTombstones(localArr, remoteArr, deletedMap, sanitizeFn, preferUpdatedAt) {
+    const del = deletedMap && typeof deletedMap === 'object' ? deletedMap : {};
+    const byId = new Map();
+    const insertItem = function (item) {
+      if (!item || !item.id) return;
+      if (del[item.id]) return;
+      if (!byId.has(item.id)) {
+        byId.set(item.id, item);
+        return;
+      }
+      if (preferUpdatedAt) {
+        const existing = byId.get(item.id);
+        const existingTs = Number(existing.updatedAt) || Number(existing.playedAt) || 0;
+        const nextTs = Number(item.updatedAt) || Number(item.playedAt) || 0;
+        if (nextTs >= existingTs) {
+          byId.set(item.id, item);
+        }
+      }
+    };
+    (Array.isArray(localArr) ? localArr : []).forEach(insertItem);
+    (Array.isArray(remoteArr) ? remoteArr : []).forEach(insertItem);
+    return sanitizeFn(Array.from(byId.values()));
+  }
+
   function buildPayload(state) {
+    const sanitizeDeleted = getSanitizeDeletedFn();
     return {
       version: 1,
       syncedAt: Date.now(),
@@ -191,6 +296,7 @@
       decks: Array.isArray(state && state.decks) ? state.decks : [],
       matchHistory: Array.isArray(state && state.matchHistory) ? state.matchHistory : [],
       testHistory: Array.isArray(state && state.testHistory) ? state.testHistory : [],
+      deletedItems: sanitizeDeleted(state && state.deletedItems),
       passCriteria: state && state.settings && state.settings.passCriteria ? state.settings.passCriteria : null
     };
   }
@@ -227,6 +333,8 @@
     const testHistory = typeof Storage.sanitizeTestHistory === 'function'
       ? Storage.sanitizeTestHistory(parsed.testHistory)
       : [];
+    const sanitizeDeleted = getSanitizeDeletedFn();
+    const deletedItems = sanitizeDeleted(parsed.deletedItems);
     const passCriteria = parsed.passCriteria && typeof parsed.passCriteria === 'object' && typeof Storage.sanitizePassCriteria === 'function'
       ? Storage.sanitizePassCriteria(parsed.passCriteria)
       : null;
@@ -239,6 +347,7 @@
       decks: decks,
       matchHistory: matchHistory,
       testHistory: testHistory,
+      deletedItems: deletedItems,
       passCriteria: passCriteria
     };
   }
@@ -259,12 +368,14 @@
   function mergeRemoteDecks(localState, remotePayload, strategy) {
     const Storage = getStorage();
     const mode = strategy === 'append' || strategy === 'replace' ? strategy : 'merge';
+    const sanitizeDeleted = getSanitizeDeletedFn();
     const remoteFolders = (Array.isArray(remotePayload && remotePayload.folders) ? remotePayload.folders : [])
       .map(cloneFolderSanitized)
       .filter(Boolean);
     const remoteDecks = (Array.isArray(remotePayload && remotePayload.decks) ? remotePayload.decks : [])
       .map(cloneDeckSanitized)
       .filter(Boolean);
+    const remoteDeleted = sanitizeDeleted(remotePayload && remotePayload.deletedItems);
 
     if (!Array.isArray(localState.folders)) {
       localState.folders = [];
@@ -272,6 +383,7 @@
     if (!Array.isArray(localState.decks)) {
       localState.decks = [];
     }
+    const localDeleted = sanitizeDeleted(localState.deletedItems);
     const sanitizeHistory = typeof Storage.sanitizeMatchHistory === 'function'
       ? Storage.sanitizeMatchHistory
       : function (arr) { return Array.isArray(arr) ? arr.slice() : []; };
@@ -284,6 +396,7 @@
     localState.testHistory = sanitizeTestHist(localState.testHistory || []);
 
     if (mode === 'replace') {
+      localState.deletedItems = remoteDeleted;
       localState.matchHistory = remoteHistory;
       localState.testHistory = remoteTestHistory;
       if (remotePayload && remotePayload.passCriteria && typeof Storage.sanitizePassCriteria === 'function') {
@@ -300,19 +413,27 @@
       if (remoteActive && localState.decks.some(function (d) { return d.id === remoteActive; })) {
         localState.activeDeckId = remoteActive;
       } else {
-        localState.activeDeckId = localState.decks.length > 0 ? localState.decks[0].id : null;
+        const firstActive = localState.decks.find(function (d) { return !d.archived; });
+        localState.activeDeckId = firstActive ? firstActive.id : (localState.decks.length > 0 ? localState.decks[0].id : null);
       }
       return {
         added: localState.decks.length,
         updated: 0,
         keptLocal: 0,
+        deletedDecks: 0,
+        deletedFolders: 0,
+        historyChanged: true,
+        changed: true,
         total: localState.decks.length
       };
     }
 
+    const mergedDeleted = mergeTombstoneMaps(localDeleted, remoteDeleted);
+
     if (mode === 'append') {
-      localState.matchHistory = sanitizeHistory(localState.matchHistory.concat(remoteHistory));
-      localState.testHistory = sanitizeTestHist(localState.testHistory.concat(remoteTestHistory));
+      localState.deletedItems = localDeleted;
+      localState.matchHistory = mergeHistoryWithTombstones(localState.matchHistory, remoteHistory, mergedDeleted.matchHistory, sanitizeHistory, false);
+      localState.testHistory = mergeHistoryWithTombstones(localState.testHistory, remoteTestHistory, mergedDeleted.testHistory, sanitizeTestHist, true);
       const existingNames = new Set(localState.decks.map(function (d) { return d.name; }));
       const localFolderSet = new Set(localState.folders.map(function (f) { return f.id; }));
       let firstAddedId = null;
@@ -337,71 +458,146 @@
         added: remoteDecks.length,
         updated: 0,
         keptLocal: localState.decks.length - remoteDecks.length,
+        deletedDecks: 0,
+        deletedFolders: 0,
+        historyChanged: false,
+        changed: remoteDecks.length > 0,
         total: localState.decks.length
       };
     }
 
     // mode === 'merge'
-    localState.matchHistory = sanitizeHistory(localState.matchHistory.concat(remoteHistory));
-    localState.testHistory = sanitizeTestHist(localState.testHistory.concat(remoteTestHistory));
-    const folderMap = new Map();
-    localState.folders.forEach(function (f, idx) {
-      folderMap.set(f.id, idx);
+    const prevMatchJson = JSON.stringify(localState.matchHistory);
+    const prevTestJson = JSON.stringify(localState.testHistory);
+    localState.matchHistory = mergeHistoryWithTombstones(localState.matchHistory, remoteHistory, mergedDeleted.matchHistory, sanitizeHistory, false);
+    localState.testHistory = mergeHistoryWithTombstones(localState.testHistory, remoteTestHistory, mergedDeleted.testHistory, sanitizeTestHist, true);
+    const historyChanged = JSON.stringify(localState.matchHistory) !== prevMatchJson
+      || JSON.stringify(localState.testHistory) !== prevTestJson;
+
+    // 1) 폴더 병합 + Tombstone 반영 (로컬 collapsed UI 상태 유지)
+    const folderCandidates = new Map();
+    const localFolderIds = new Set();
+    let deletedFolders = 0;
+
+    localState.folders.forEach(function (f) {
+      if (!f || !f.id) return;
+      localFolderIds.add(f.id);
+      folderCandidates.set(f.id, f);
     });
+
     remoteFolders.forEach(function (rFolder) {
-      if (folderMap.has(rFolder.id)) {
-        const idx = folderMap.get(rFolder.id);
-        localState.folders[idx].name = rFolder.name;
-      } else {
-        localState.folders.push(rFolder);
-        folderMap.set(rFolder.id, localState.folders.length - 1);
+      if (!rFolder || !rFolder.id) return;
+      if (!folderCandidates.has(rFolder.id)) {
+        folderCandidates.set(rFolder.id, rFolder);
+        return;
+      }
+      const lFolder = folderCandidates.get(rFolder.id);
+      const lTs = Number(lFolder.updatedAt) || 0;
+      const rTs = Number(rFolder.updatedAt) || 0;
+      if (rTs >= lTs) {
+        folderCandidates.set(rFolder.id, {
+          id: lFolder.id,
+          name: rFolder.name,
+          collapsed: Boolean(lFolder.collapsed),
+          updatedAt: rTs
+        });
       }
     });
+
+    const nextFolders = [];
+    folderCandidates.forEach(function (folder, id) {
+      const fTs = Number(folder.updatedAt) || 0;
+      const delTs = mergedDeleted.folders[id] || 0;
+      if (delTs && delTs >= fTs) {
+        if (localFolderIds.has(id)) {
+          deletedFolders++;
+        }
+        return;
+      }
+      if (delTs) {
+        delete mergedDeleted.folders[id];
+      }
+      nextFolders.push(folder);
+    });
+    localState.folders = nextFolders;
     const mergedFolderSet = new Set(localState.folders.map(function (f) { return f.id; }));
 
-    const localMap = new Map();
+    // 2) 덱 병합 + Tombstone 반영
+    const localDeckMap = new Map();
     let maxLocalUpdatedAt = 0;
-    localState.decks.forEach(function (d, idx) {
-      localMap.set(d.id, idx);
+    localState.decks.forEach(function (d) {
+      if (!d || !d.id) return;
+      localDeckMap.set(d.id, d);
       if (typeof d.updatedAt === 'number' && d.updatedAt > maxLocalUpdatedAt) {
         maxLocalUpdatedAt = d.updatedAt;
       }
+    });
+    const remoteDeckMap = new Map();
+    remoteDecks.forEach(function (rd) {
+      if (!rd || !rd.id) return;
+      remoteDeckMap.set(rd.id, rd);
     });
 
     let added = 0;
     let updated = 0;
     let keptLocal = 0;
-    const remoteMatchedIds = new Set();
+    let deletedDecks = 0;
+    const nextDecks = [];
+    const seenDeckIds = new Set();
+
+    const decideDeck = function (id, lDeck, rDeck) {
+      let chosen = null;
+      let origin = 'local';
+      if (lDeck && rDeck) {
+        if ((rDeck.updatedAt || 0) >= (lDeck.updatedAt || 0)) {
+          chosen = rDeck;
+          origin = 'remote-update';
+        } else {
+          chosen = lDeck;
+          origin = 'local';
+        }
+      } else if (rDeck) {
+        chosen = rDeck;
+        origin = 'remote-add';
+      } else if (lDeck) {
+        chosen = lDeck;
+        origin = 'local';
+      }
+      if (!chosen) return;
+
+      const cTs = Number(chosen.updatedAt) || 0;
+      const delTs = mergedDeleted.decks[id] || 0;
+      if (delTs && delTs >= cTs) {
+        if (lDeck) deletedDecks++;
+        return;
+      }
+      if (delTs) {
+        delete mergedDeleted.decks[id];
+      }
+
+      if (chosen.folderId && !mergedFolderSet.has(chosen.folderId)) {
+        chosen.folderId = null;
+      }
+      nextDecks.push(chosen);
+      if (origin === 'remote-add') added++;
+      else if (origin === 'remote-update') updated++;
+      else keptLocal++;
+    };
+
+    localState.decks.forEach(function (lDeck) {
+      if (!lDeck || !lDeck.id || seenDeckIds.has(lDeck.id)) return;
+      seenDeckIds.add(lDeck.id);
+      decideDeck(lDeck.id, lDeck, remoteDeckMap.get(lDeck.id) || null);
+    });
 
     remoteDecks.forEach(function (rDeck) {
-      if (rDeck.folderId && !mergedFolderSet.has(rDeck.folderId)) {
-        rDeck.folderId = null;
-      }
-      if (localMap.has(rDeck.id)) {
-        remoteMatchedIds.add(rDeck.id);
-        const idx = localMap.get(rDeck.id);
-        const lDeck = localState.decks[idx];
-        if ((rDeck.updatedAt || 0) >= (lDeck.updatedAt || 0)) {
-          localState.decks[idx] = rDeck;
-          updated++;
-        } else {
-          keptLocal++;
-        }
-      } else {
-        localState.decks.push(rDeck);
-        localMap.set(rDeck.id, localState.decks.length - 1);
-        added++;
-      }
+      if (!rDeck || !rDeck.id || seenDeckIds.has(rDeck.id)) return;
+      seenDeckIds.add(rDeck.id);
+      decideDeck(rDeck.id, localDeckMap.get(rDeck.id) || null, rDeck);
     });
 
-    localState.decks.forEach(function (d) {
-      if (d.folderId && !mergedFolderSet.has(d.folderId)) {
-        d.folderId = null;
-      }
-      if (!remoteMatchedIds.has(d.id) && !remoteDecks.some(function (rd) { return rd.id === d.id; })) {
-        keptLocal++;
-      }
-    });
+    localState.decks = nextDecks;
+    localState.deletedItems = sanitizeDeleted(mergedDeleted);
 
     const remoteActive = remotePayload && remotePayload.activeDeckId;
     const remoteSyncedAt = remotePayload && typeof remotePayload.syncedAt === 'number' ? remotePayload.syncedAt : 0;
@@ -415,13 +611,18 @@
     if (hasRemoteActive && (!localState.activeDeckId || remoteSyncedAt >= maxLocalUpdatedAt)) {
       localState.activeDeckId = remoteActive;
     } else if (!localState.activeDeckId || !localState.decks.some(function (d) { return d.id === localState.activeDeckId; })) {
-      localState.activeDeckId = localState.decks.length > 0 ? localState.decks[0].id : null;
+      const firstActive = localState.decks.find(function (d) { return !d.archived; });
+      localState.activeDeckId = firstActive ? firstActive.id : (localState.decks.length > 0 ? localState.decks[0].id : null);
     }
 
     return {
       added: added,
       updated: updated,
       keptLocal: keptLocal,
+      deletedDecks: deletedDecks,
+      deletedFolders: deletedFolders,
+      historyChanged: historyChanged,
+      changed: added > 0 || updated > 0 || deletedDecks > 0 || deletedFolders > 0 || historyChanged,
       total: localState.decks.length
     };
   }
@@ -460,7 +661,7 @@
     return headers;
   }
 
-  async function pushDecks(state, config) {
+  async function pushDecks(state, config, options) {
     const token = config && typeof config.token === 'string' ? config.token.trim() : '';
     if (!token) {
       return { ok: false, error: 'GitHub 개인 액세스 토큰(gist 권한)을 먼저 입력해 주세요.' };
@@ -485,12 +686,18 @@
       content: JSON.stringify(payload, null, 2)
     };
 
+    const bodyJson = JSON.stringify(bodyObj);
+    const fetchOpts = {
+      method: method,
+      headers: buildGitHubHeaders(token, true),
+      body: bodyJson
+    };
+    if (options && options.keepalive && getUtf8ByteLength(bodyJson) <= KEEPALIVE_MAX_BYTES) {
+      fetchOpts.keepalive = true;
+    }
+
     try {
-      const res = await fetch(url, {
-        method: method,
-        headers: buildGitHubHeaders(token, true),
-        body: JSON.stringify(bodyObj)
-      });
+      const res = await fetch(url, fetchOpts);
 
       const data = await res.json().catch(function () { return {}; });
       if (!res.ok) {
@@ -580,6 +787,8 @@
     SYNC_CONFIG_KEY: SYNC_CONFIG_KEY,
     GIST_FILENAME: GIST_FILENAME,
     CONNECT_CODE_PREFIX: CONNECT_CODE_PREFIX,
+    KEEPALIVE_MAX_BYTES: KEEPALIVE_MAX_BYTES,
+    sanitizeIntervalMin: sanitizeIntervalMin,
     loadConfig: loadConfig,
     saveConfig: saveConfig,
     clearConfig: clearConfig,
