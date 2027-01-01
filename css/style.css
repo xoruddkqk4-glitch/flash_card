@@ -6048,6 +6048,279 @@ kbd {
   }
 }
 
+/* =========================================================
+   예문 면 청크 단위 직독직해 2행 배치 · 토글 · 편집기 스타일
+   ========================================================= */
+.card-chunk-gloss-btn.is-empty-data {
+  opacity: 0.72;
+}
+
+.card-text.is-bilingual-example {
+  font-size: inherit;
+}
+
+.card-text.is-bilingual-example.tier-xs {
+  font-size: calc(clamp(2.55rem, 6vw, 4.8rem) * var(--user-font-scale) * var(--card-font-boost));
+  line-height: 1.24;
+}
+
+.card-text.is-bilingual-example.tier-sm {
+  font-size: calc(clamp(2rem, 4.4vw, 3.6rem) * var(--user-font-scale) * var(--card-font-boost));
+  line-height: 1.3;
+}
+
+.card-text.is-bilingual-example.tier-md {
+  font-size: calc(clamp(1.55rem, 3.1vw, 2.5rem) * var(--user-font-scale) * var(--card-font-boost));
+  line-height: 1.38;
+}
+
+.card-text.is-bilingual-example.tier-lg {
+  font-size: calc(clamp(1.22rem, 2.1vw, 1.75rem) * var(--user-font-scale) * var(--card-font-boost));
+  line-height: 1.48;
+}
+
+.card-text.is-bilingual-example.tier-xl {
+  font-size: calc(clamp(1.02rem, 1.6vw, 1.34rem) * var(--user-font-scale) * var(--card-font-boost));
+  line-height: 1.56;
+}
+
+.example-bilingual-block.is-interlinear {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  row-gap: 0.65em;
+  column-gap: 0.14em;
+  width: 100%;
+}
+
+.card-text.multiline-left .example-bilingual-block.is-interlinear,
+.cloze-live-preview .example-bilingual-block.is-interlinear {
+  justify-content: flex-start;
+}
+
+.chunk-pair {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.16em 0.34em;
+  border-radius: var(--radius-sm);
+  max-width: 100%;
+  transition: background-color 140ms ease;
+}
+
+.chunk-pair:hover {
+  background: var(--accent-front-soft);
+}
+
+.chunk-en {
+  color: var(--text-primary);
+  font-weight: 700;
+  line-height: 1.36;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.chunk-ko {
+  font-size: 0.72em;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.42;
+  margin-top: 0.22em;
+  padding-top: 0.2em;
+  border-top: 1px dashed var(--border-color);
+  width: 100%;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.chunk-sep {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  color: var(--text-muted);
+  opacity: 0.45;
+  font-size: 0.82em;
+  padding: 0 0.08em;
+  font-weight: 500;
+  user-select: none;
+}
+
+.chunk-gloss-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--cloze-blank-bg);
+  color: var(--cloze-blank-text);
+  border: 1px solid var(--cloze-blank-border);
+  white-space: nowrap;
+}
+
+.card-chunk-editor {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chunk-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chunk-editor-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chunk-editor-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.chunk-editor-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.chunk-editor-empty {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-color);
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.chunk-editor-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr) 36px;
+  gap: 6px;
+  align-items: center;
+}
+
+.chunk-role-input,
+.chunk-text-input {
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 0.88rem;
+}
+
+.chunk-role-input {
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+.chunk-row-del-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  font-size: 0.9rem;
+}
+
+.chunk-preview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chunk-preview-sub-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.chunk-batch-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.chunk-batch-section:last-child {
+  margin-bottom: 0;
+}
+
+.chunk-batch-prompt-preview {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  background: var(--bg-subtle);
+}
+
+.chunk-batch-status {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 600;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.chunk-batch-status.is-ok {
+  background: var(--card-bg-known);
+  border-color: var(--color-known);
+  color: var(--color-known);
+}
+
+.chunk-batch-status.is-warn {
+  background: var(--card-bg-unknown);
+  border-color: var(--color-unknown);
+  color: var(--color-unknown);
+}
+
+@media (max-width: 640px) {
+  .card-chunk-gloss-btn {
+    min-height: 36px;
+    padding: 0 7px;
+    gap: 5px;
+    font-size: 0.74rem;
+  }
+
+  .chunk-editor-row {
+    grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr) 32px;
+    gap: 4px;
+  }
+
+  .chunk-row-del-btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .example-bilingual-block.is-interlinear {
+    row-gap: 0.5em;
+  }
+
+  .chunk-pair {
+    padding: 0.12em 0.24em;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

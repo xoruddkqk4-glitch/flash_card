@@ -1019,6 +1019,7 @@
         sidebarCollapsed: false,
         archivesCollapsed: true,
         cardAutoTts: false,
+        showChunkGloss: true,
         ttsLangFront: 'auto',
         ttsLangBack: 'auto',
         ttsRate: 1.0,
@@ -1060,6 +1061,23 @@
     };
   }
 
+  function sanitizeExampleChunks(raw) {
+    if (!Array.isArray(raw) || raw.length === 0) return null;
+    const out = [];
+    for (let i = 0; i < raw.length && out.length < 30; i++) {
+      const item = raw[i];
+      if (!item || typeof item !== 'object') continue;
+      const en = typeof item.en === 'string' ? item.en.replace(/\s+/g, ' ').trim() : '';
+      const ko = typeof item.ko === 'string' ? item.ko.replace(/\s+/g, ' ').trim() : '';
+      if (!en && !ko) continue;
+      const role = typeof item.role === 'string' && item.role.trim()
+        ? item.role.trim().slice(0, 10)
+        : 'M';
+      out.push({ en: en, ko: ko, role: role });
+    }
+    return out.length > 0 ? out : null;
+  }
+
   function sanitizeCard(rawCard, sideCount) {
     if (!rawCard || typeof rawCard !== 'object') return null;
     const count = sideCount
@@ -1072,7 +1090,7 @@
     const hasAnyContent = sides.some(function (val) { return val.trim() !== ''; });
     if (!hasAnyContent) return null;
 
-    return {
+    const card = {
       id: typeof rawCard.id === 'string' && rawCard.id ? rawCard.id : generateId('card'),
       sides: sides,
       front: sides[0],
@@ -1080,6 +1098,11 @@
       status: VALID_STATUSES[rawCard.status] ? rawCard.status : 'unseen',
       bookmarked: Boolean(rawCard.bookmarked)
     };
+    const chunks = sanitizeExampleChunks(rawCard.exampleChunks);
+    if (chunks) {
+      card.exampleChunks = chunks;
+    }
+    return card;
   }
 
   function sanitizeDeck(rawDeck) {
@@ -1261,6 +1284,7 @@
           sidebarCollapsed: Boolean(rawSettings.sidebarCollapsed),
           archivesCollapsed: typeof rawSettings.archivesCollapsed === 'boolean' ? rawSettings.archivesCollapsed : true,
           cardAutoTts: Boolean(rawSettings.cardAutoTts),
+          showChunkGloss: typeof rawSettings.showChunkGloss === 'boolean' ? rawSettings.showChunkGloss : true,
           ttsLangFront: typeof rawSettings.ttsLangFront === 'string' ? rawSettings.ttsLangFront : 'auto',
           ttsLangBack: typeof rawSettings.ttsLangBack === 'string' ? rawSettings.ttsLangBack : 'auto',
           ttsRate: Number.isFinite(rate) && rate >= 0.5 && rate <= 2.0 ? rate : 1.0,
@@ -1451,7 +1475,7 @@
             : [item ? item.front : '', item ? item.back : ''];
           const sides = normalizeSidesArray(src, '', schema.sideCount, true);
           if (!isValidCardSides(sides)) return null;
-          return {
+          const card = {
             id: generateId('card'),
             sides: sides,
             front: sides[0],
@@ -1459,6 +1483,9 @@
             status: 'unseen',
             bookmarked: false
           };
+          const chunks = item && sanitizeExampleChunks(item.exampleChunks);
+          if (chunks) card.exampleChunks = chunks;
+          return card;
         }).filter(Boolean)
       : [];
 
@@ -1804,7 +1831,7 @@
           : [item ? item.front : '', item ? item.back : ''];
         const sides = normalizeSidesArray(src, '', sideCount, true);
         if (!isValidCardSides(sides)) return null;
-        return {
+        const card = {
           id: generateId('card'),
           sides: sides,
           front: sides[0],
@@ -1812,6 +1839,9 @@
           status: 'unseen',
           bookmarked: false
         };
+        const chunks = item && sanitizeExampleChunks(item.exampleChunks);
+        if (chunks) card.exampleChunks = chunks;
+        return card;
       })
       .filter(Boolean);
 
@@ -1843,7 +1873,7 @@
     return newCards.length;
   }
 
-  function addSingleCard(deck, sidesOrFront, back) {
+  function addSingleCard(deck, sidesOrFront, back, extra) {
     if (!deck) return null;
     const sideCount = clampSideCount(deck.sideCount, MIN_SIDES);
     const sides = normalizeSidesArray(sidesOrFront, back, sideCount, true);
@@ -1857,6 +1887,8 @@
       status: 'unseen',
       bookmarked: false
     };
+    const chunks = extra && sanitizeExampleChunks(extra.exampleChunks);
+    if (chunks) card.exampleChunks = chunks;
     deck.cards.push(card);
     if (deck.session.filterMode === 'all') {
       if (deck.session.setSize > 0) {
@@ -1870,7 +1902,7 @@
     return card;
   }
 
-  function updateCard(deck, cardId, sidesOrFront, back) {
+  function updateCard(deck, cardId, sidesOrFront, back, extra) {
     const card = getCardById(deck, cardId);
     if (!card) return false;
     const sideCount = clampSideCount(deck.sideCount, MIN_SIDES);
@@ -1880,6 +1912,14 @@
     card.sides = sides;
     card.front = sides[0];
     card.back = sides[1] || '';
+    if (extra && typeof extra === 'object' && Object.prototype.hasOwnProperty.call(extra, 'exampleChunks')) {
+      const chunks = sanitizeExampleChunks(extra.exampleChunks);
+      if (chunks) {
+        card.exampleChunks = chunks;
+      } else {
+        delete card.exampleChunks;
+      }
+    }
     deck.updatedAt = Date.now();
     return true;
   }
@@ -2063,7 +2103,7 @@
     const targetSideCount = clampSideCount(targetDeck.sideCount, MIN_SIDES);
     const copiedCards = selectedCards.map(function (c) {
       const sides = getCardSides(c, targetSideCount);
-      return {
+      const copy = {
         id: generateId('card'),
         sides: sides,
         front: sides[0],
@@ -2071,6 +2111,9 @@
         status: VALID_STATUSES[c.status] ? c.status : 'unseen',
         bookmarked: Boolean(c.bookmarked)
       };
+      const chunks = sanitizeExampleChunks(c.exampleChunks);
+      if (chunks) copy.exampleChunks = chunks;
+      return copy;
     });
 
     targetDeck.cards = targetDeck.cards.concat(copiedCards);
@@ -2166,6 +2209,7 @@
     sanitizeDeckSchema: sanitizeDeckSchema,
     getCardSides: getCardSides,
     getDeckSideLabels: getDeckSideLabels,
+    sanitizeExampleChunks: sanitizeExampleChunks,
     createDefaultState: createDefaultState,
     createDefaultPresentationSettings: createDefaultPresentationSettings,
     sanitizePresentationSettings: sanitizePresentationSettings,

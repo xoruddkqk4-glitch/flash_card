@@ -99,26 +99,36 @@
     return countEffectiveColumns(parseRawTSVRows(rawText));
   }
 
+  function getChunker() {
+    if (root.FlashcardApp && root.FlashcardApp.Chunker) return root.FlashcardApp.Chunker;
+    if (typeof require === 'function') {
+      try { return require('./chunker.js'); } catch (err) { return null; }
+    }
+    return null;
+  }
+
   /**
-   * 엑셀/구글 시트 또는 TSV 형식의 텍스트를 파싱해 [{ sides, front, back }] 카드 배열을 반환합니다.
+   * 엑셀/구글 시트 또는 TSV 형식의 텍스트를 파싱해 [{ sides, front, back, exampleChunks? }] 카드 배열을 반환합니다.
    * @param {string} rawText
-   * @param {{ sideCount?: number }} [options]
-   * @returns {{ cards: Array<{sides: string[], front: string, back: string}>, skippedRows: number, extraColumnRows: number, partialSideRows: number, detectedMaxColumns: number }}
+   * @param {{ sideCount?: number, exampleSide?: number, glossSide?: number }} [options]
+   * @returns {{ cards: Array<{sides: string[], front: string, back: string, exampleChunks?: Array}>, skippedRows: number, extraColumnRows: number, partialSideRows: number, detectedMaxColumns: number, chunkParsedCount: number }}
    */
   function parseExcelTSV(rawText, options) {
     const rows = parseRawTSVRows(rawText);
     if (rows.length === 0) {
-      return { cards: [], skippedRows: 0, extraColumnRows: 0, partialSideRows: 0, detectedMaxColumns: 0 };
+      return { cards: [], skippedRows: 0, extraColumnRows: 0, partialSideRows: 0, detectedMaxColumns: 0, chunkParsedCount: 0 };
     }
 
     const opts = options && typeof options === 'object' ? options : {};
     const sideCount = Math.max(2, Math.min(10, Math.floor(Number(opts.sideCount) || 2)));
     const detectedMaxColumns = countEffectiveColumns(rows);
+    const Chunker = getChunker();
 
     const cards = [];
     let skippedRows = 0;
     let extraColumnRows = 0;
     let partialSideRows = 0;
+    let chunkParsedCount = 0;
 
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
@@ -162,11 +172,37 @@
         }
       }
 
-      cards.push({
+      let exampleChunks = null;
+      if (sideCount >= 3 && Chunker && typeof Chunker.parseSlashChunkPair === 'function') {
+        const rawEnIdx = opts.exampleSide != null && Number.isFinite(Number(opts.exampleSide))
+          ? Math.max(0, Math.min(sideCount - 1, Math.floor(Number(opts.exampleSide))))
+          : 2;
+        let koIdx = opts.glossSide != null && Number.isFinite(Number(opts.glossSide))
+          ? Math.max(0, Math.min(sideCount - 1, Math.floor(Number(opts.glossSide))))
+          : Math.min(sideCount - 1, rawEnIdx + 1);
+        if (sideCount >= 5 && sides[4].indexOf('/') !== -1 && sides[koIdx].indexOf('/') === -1) {
+          koIdx = 4;
+        }
+        if (rawEnIdx !== koIdx && sides[rawEnIdx] && sides[koIdx] && sides[koIdx].indexOf('/') !== -1) {
+          const parsedPair = Chunker.parseSlashChunkPair(sides[rawEnIdx], sides[koIdx], sides[0]);
+          if (parsedPair && parsedPair.chunks) {
+            sides[rawEnIdx] = parsedPair.cleanEn;
+            sides[koIdx] = parsedPair.cleanKo;
+            exampleChunks = parsedPair.chunks;
+            chunkParsedCount++;
+          }
+        }
+      }
+
+      const cardObj = {
         sides: sides,
         front: sides[0],
         back: sides[1] || ''
-      });
+      };
+      if (exampleChunks) {
+        cardObj.exampleChunks = exampleChunks;
+      }
+      cards.push(cardObj);
     }
 
     return {
@@ -174,7 +210,8 @@
       skippedRows: skippedRows,
       extraColumnRows: extraColumnRows,
       partialSideRows: partialSideRows,
-      detectedMaxColumns: detectedMaxColumns
+      detectedMaxColumns: detectedMaxColumns,
+      chunkParsedCount: chunkParsedCount
     };
   }
 

@@ -14,6 +14,7 @@
   <script src="js/parser.js" defer></script>
   <script src="js/storage.js" defer></script>
   <script src="js/cloze.js" defer></script>
+  <script src="js/chunker.js" defer></script>
   <script src="js/quiz.js" defer></script>
   <script src="js/tts.js" defer></script>
   <script src="js/sync.js" defer></script>
@@ -306,6 +307,10 @@
                 <span class="counter-current">1</span><span class="counter-sep"> / </span><span class="counter-total">1</span>
               </div>
               <div class="card-top-actions">
+                <button id="btn-card-chunk-gloss" class="card-auto-tts-btn card-chunk-gloss-btn hidden" type="button" role="switch" aria-checked="true" title="예문 직독직해 표시 켜기/끄기" aria-label="예문 직독직해 표시">
+                  <span class="card-auto-tts-label">직독직해</span>
+                  <span class="card-auto-tts-track" aria-hidden="true"><span class="card-auto-tts-thumb"></span></span>
+                </button>
                 <button id="btn-card-auto-tts" class="card-auto-tts-btn" type="button" role="switch" aria-checked="false" title="카드 자동 음성 재생 켜기/끄기" aria-label="카드 자동 음성 재생">
                   <span class="card-auto-tts-label">자동</span>
                   <span class="card-auto-tts-track" aria-hidden="true"><span class="card-auto-tts-thumb"></span></span>
@@ -516,6 +521,7 @@
             <button id="btn-manage-paste" class="btn btn-primary" type="button">엑셀 붙여넣기</button>
             <button id="btn-manage-upload" class="btn btn-secondary" type="button">TXT 업로드</button>
             <button id="btn-manage-download" class="btn btn-secondary" type="button">TXT 다운로드</button>
+            <button id="btn-manage-chunk-batch" class="btn btn-secondary hidden" type="button" title="예문 청크 직독직해 일괄 생성">✂ 직독직해 일괄 생성</button>
           </div>
         </div>
 
@@ -696,13 +702,25 @@
   <!-- 모달 2: 개별 카드 추가/수정 -->
   <div id="card-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="card-modal-title">
     <div class="modal-backdrop" data-close-modal="card-modal"></div>
-    <div class="modal-panel">
+    <div class="modal-panel modal-lg">
       <div class="modal-header">
         <h2 id="card-modal-title">카드 수정</h2>
         <button class="icon-btn" type="button" data-close-modal="card-modal" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
         <div id="card-sides-container" class="card-sides-container"></div>
+        <div id="card-chunk-editor" class="card-chunk-editor hidden">
+          <div class="chunk-editor-head">
+            <span class="field-label">예문 직독직해 (청크 단위)</span>
+            <div class="chunk-editor-actions">
+              <button id="btn-card-chunk-auto" class="btn btn-secondary btn-sm" type="button">⚡ 영어 청크 자동 분리</button>
+              <button id="btn-card-chunk-add" class="btn btn-ghost btn-sm" type="button">+ 청크 추가</button>
+              <button id="btn-card-chunk-clear" class="btn btn-ghost btn-sm" type="button">초기화</button>
+            </div>
+          </div>
+          <p class="chunk-editor-hint">주절 주어(S)·동사(V)는 각각 분리, 나머지는 문장성분 단위로 입력합니다. 영어 빈칸이 속한 한국어 청크가 함께 빈칸 처리됩니다.</p>
+          <div id="card-chunk-rows" class="chunk-editor-rows"></div>
+        </div>
         <div id="card-cloze-preview" class="cloze-live-preview hidden"></div>
       </div>
       <div class="modal-footer">
@@ -1452,6 +1470,47 @@
     </div>
   </div>
 
+  <!-- 모달: 예문 청크 직독직해 일괄 생성 -->
+  <div id="chunk-batch-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="chunk-batch-modal-title">
+    <div class="modal-backdrop" data-close-modal="chunk-batch-modal"></div>
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="chunk-batch-modal-title">✂ 예문 직독직해 일괄 생성</h2>
+        <button class="icon-btn" type="button" data-close-modal="chunk-batch-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="chunk-batch-section">
+          <div class="form-row">
+            <label class="field-label" for="chunk-batch-scope">변환 대상 카드</label>
+            <select id="chunk-batch-scope" class="input">
+              <option value="missing">직독직해 미작성 카드만</option>
+              <option value="all">전체 예문 카드</option>
+            </select>
+          </div>
+          <p id="chunk-batch-summary" class="field-hint"></p>
+        </div>
+
+        <div class="chunk-batch-section">
+          <div class="chunk-editor-head">
+            <span class="field-label">1단계 · AI 프롬프트 복사 (ChatGPT / Gemini)</span>
+            <button id="btn-chunk-batch-copy" class="btn btn-secondary btn-sm" type="button">📋 프롬프트 복사</button>
+          </div>
+          <textarea id="chunk-batch-prompt-preview" class="input textarea-code chunk-batch-prompt-preview" rows="6" readonly></textarea>
+        </div>
+
+        <div class="chunk-batch-section">
+          <label class="field-label" for="chunk-batch-input">2단계 · AI 응답 붙여넣기 (JSON 배열 또는 번호/EN/KO 탭 구분)</label>
+          <textarea id="chunk-batch-input" class="input textarea-code" rows="7" placeholder="ChatGPT / Gemini에서 받은 JSON 배열 결과를 여기에 붙여넣으세요."></textarea>
+          <div id="chunk-batch-status" class="chunk-batch-status hidden"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-modal="chunk-batch-modal">취소</button>
+        <button id="btn-chunk-batch-apply" class="btn btn-primary" type="button" disabled>직독직해 일괄 반영</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 전체화면 프리젠테이션 오버레이 -->
   <div id="presentation-overlay" class="presentation-overlay hidden" role="dialog" aria-modal="true" aria-label="프리젠테이션 모드">
     <header class="pres-topbar">
@@ -1462,6 +1521,10 @@
         <span id="pres-reverse-badge" class="reverse-badge hidden">역방향</span>
       </div>
       <div class="pres-topbar-actions">
+        <button id="btn-pres-chunk-gloss" class="card-auto-tts-btn card-chunk-gloss-btn hidden" type="button" role="switch" aria-checked="true" title="예문 직독직해 표시 켜기/끄기" aria-label="예문 직독직해 표시">
+          <span class="card-auto-tts-label">직독직해</span>
+          <span class="card-auto-tts-track" aria-hidden="true"><span class="card-auto-tts-thumb"></span></span>
+        </button>
         <button id="btn-pres-tts" class="card-icon-btn" type="button" title="현재 면 음성 읽기 (V)" aria-label="현재 면 음성 읽기">🔊</button>
         <button id="btn-pres-bookmark" class="card-icon-btn" type="button" title="북마크 토글 (B)" aria-label="북마크 토글">☆</button>
         <button id="btn-pres-exit-top" class="btn btn-secondary btn-sm" type="button" title="프리젠테이션 종료 (Esc)">✕ 종료</button>
