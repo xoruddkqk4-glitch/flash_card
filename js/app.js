@@ -52,6 +52,7 @@
   let presJustSwiped = false;
   let draftPrintSettings = null;
   let printPreviewSpreadIndex = 0;
+  let printDocumentTitleBackup = null;
   const PRESET_SET_SIZES = new Set([0, 10, 15, 20, 30, 50]);
   let studySetCustomActive = false;
   let activeActivity = 'cards'; // 'cards' | 'meaning' | 'cloze' | 'test' | 'match'
@@ -6398,6 +6399,26 @@
     }
   }
 
+  function buildPrintPdfTitle(deck) {
+    const rawName = deck && typeof deck.name === 'string' ? deck.name.trim() : '';
+    const safeName = rawName.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    return safeName || '플래시카드';
+  }
+
+  function applyPrintDocumentTitle(deck) {
+    if (printDocumentTitleBackup === null) {
+      printDocumentTitleBackup = document.title;
+    }
+    document.title = buildPrintPdfTitle(deck);
+  }
+
+  function restorePrintDocumentTitle() {
+    if (printDocumentTitleBackup !== null) {
+      document.title = printDocumentTitleBackup;
+      printDocumentTitleBackup = null;
+    }
+  }
+
   function clearPrintRoot() {
     if (dom['print-root']) {
       dom['print-root'].innerHTML = '';
@@ -6407,6 +6428,7 @@
     if (styleEl && styleEl.parentNode) {
       styleEl.parentNode.removeChild(styleEl);
     }
+    restorePrintDocumentTitle();
   }
 
   function executePrint() {
@@ -6426,6 +6448,7 @@
     clearPrintRoot();
     applyPrintPageOrientation(nextSettings.mode === 'practice');
     dom['print-root'].appendChild(Print.buildPrintDocumentFragment(deck, nextSettings));
+    applyPrintDocumentTitle(deck);
     window.print();
   }
 
@@ -7482,6 +7505,12 @@
       renderPrintPreview();
     });
     dom['btn-print-execute'].addEventListener('click', executePrint);
+    window.addEventListener('beforeprint', function () {
+      const deck = Storage.getActiveDeck(state);
+      if (deck && printDocumentTitleBackup === null) {
+        applyPrintDocumentTitle(deck);
+      }
+    });
     window.addEventListener('afterprint', clearPrintRoot);
     dom['presentation-setup-modal'].addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && document.activeElement && document.activeElement.tagName === 'INPUT') {
