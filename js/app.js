@@ -567,27 +567,66 @@
     return res && res.hasMatch ? res : null;
   }
 
-  function renderCardContent(containerEl, text, clozeResult, clozeRevealed) {
+  const CLOZE_BLANK_LABEL = '(\u00A0\u00A0\u00A0)';
+
+  function createClozeSlotElement(visibleText, oppositeText, isRevealed) {
+    const slot = document.createElement('span');
+    slot.className = 'cloze-slot';
+
+    const sizer = document.createElement('span');
+    sizer.className = 'cloze-sizer';
+    sizer.setAttribute('aria-hidden', 'true');
+    sizer.textContent = oppositeText;
+
+    const active = document.createElement('span');
+    active.className = isRevealed ? 'cloze-revealed' : 'cloze-blank';
+    active.textContent = visibleText;
+
+    slot.appendChild(sizer);
+    slot.appendChild(active);
+    return slot;
+  }
+
+  function renderCardContent(containerEl, text, clozeResult, clozeRevealed, options) {
     containerEl.innerHTML = '';
+    const opts = options && typeof options === 'object' ? options : {};
+    const fixedClozeSlot = Boolean(opts.fixedClozeSlot);
+    const targetParent = fixedClozeSlot ? document.createElement('span') : containerEl;
+    if (fixedClozeSlot) {
+      targetParent.className = 'example-single-wrap';
+    }
+
     if (clozeResult && clozeResult.hasMatch && Array.isArray(clozeResult.segments)) {
       clozeResult.segments.forEach(function (seg) {
         if (seg.type === 'cloze') {
-          const span = document.createElement('span');
-          if (clozeRevealed) {
-            span.className = 'cloze-revealed';
-            span.textContent = seg.original;
+          if (fixedClozeSlot) {
+            targetParent.appendChild(
+              createClozeSlotElement(
+                clozeRevealed ? seg.original : CLOZE_BLANK_LABEL,
+                clozeRevealed ? CLOZE_BLANK_LABEL : seg.original,
+                clozeRevealed
+              )
+            );
           } else {
-            span.className = 'cloze-blank';
-            span.textContent = '(   )';
+            const span = document.createElement('span');
+            if (clozeRevealed) {
+              span.className = 'cloze-revealed';
+              span.textContent = seg.original;
+            } else {
+              span.className = 'cloze-blank';
+              span.textContent = '(   )';
+            }
+            targetParent.appendChild(span);
           }
-          containerEl.appendChild(span);
         } else {
-          containerEl.appendChild(document.createTextNode(seg.text));
+          targetParent.appendChild(document.createTextNode(seg.text));
         }
       });
+      if (fixedClozeSlot) containerEl.appendChild(targetParent);
       return;
     }
-    containerEl.textContent = text;
+    targetParent.textContent = text;
+    if (fixedClozeSlot) containerEl.appendChild(targetParent);
   }
 
   function getExampleSideIndex(deck) {
@@ -622,42 +661,52 @@
       textEl.style.fontSize = '';
       return;
     }
-    textEl.style.fontSize = '';
     const csBody = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(bodyEl) : null;
     const padL = csBody ? (parseFloat(csBody.paddingLeft) || 0) : 0;
     const padR = csBody ? (parseFloat(csBody.paddingRight) || 0) : 0;
-    const availW = bodyEl.clientWidth - padL - padR - 14;
+    const padT = csBody ? (parseFloat(csBody.paddingTop) || 0) : 0;
+    const padB = csBody ? (parseFloat(csBody.paddingBottom) || 0) : 0;
+    const availW = bodyEl.clientWidth - padL - padR - 16;
+    const availH = bodyEl.clientHeight - padT - padB - 12;
     if (availW <= 40) return;
 
-    const getContentWidth = function () {
-      const block = textEl.querySelector('.example-bilingual-block');
-      if (block) {
-        return Math.max(block.scrollWidth, block.getBoundingClientRect ? block.getBoundingClientRect().width : 0);
-      }
-      return Math.max(textEl.scrollWidth, textEl.getBoundingClientRect ? textEl.getBoundingClientRect().width : 0);
+    const target = textEl.querySelector('.example-bilingual-block') ||
+      textEl.querySelector('.example-single-wrap') ||
+      textEl;
+
+    const scaleKey = state && state.settings ? state.settings.fontScale : 'large';
+    const userScale = scaleKey === 'normal' ? 0.85 : (scaleKey === 'xlarge' ? 1.24 : 1);
+    const boost = textEl.classList.contains('pres-card-text') ? 1.18 : 1;
+
+    const minPx = 11;
+    const maxPx = Math.round(64 * userScale * boost);
+
+    const fitsAt = function (px) {
+      textEl.style.fontSize = px.toFixed(2) + 'px';
+      const rect = target.getBoundingClientRect ? target.getBoundingClientRect() : null;
+      const w = rect ? Math.max(target.scrollWidth, rect.width) : target.scrollWidth;
+      const h = rect ? Math.max(target.scrollHeight, rect.height) : target.scrollHeight;
+      if (w > availW * 0.96) return false;
+      if (availH > 40 && h > availH * 0.92) return false;
+      return true;
     };
 
-    let contentW = getContentWidth();
-    if (contentW <= availW) return;
-
-    const csText = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(textEl) : null;
-    let curPx = csText ? (parseFloat(csText.fontSize) || 24) : 24;
-    const minPx = 10;
-
-    for (let pass = 0; pass < 4; pass++) {
-      if (contentW <= availW || curPx <= minPx) break;
-      const ratio = (availW / contentW) * 0.96;
-      const nextPx = Math.max(minPx, Math.floor(curPx * ratio * 10) / 10);
-      if (nextPx >= curPx) break;
-      curPx = nextPx;
-      textEl.style.fontSize = curPx + 'px';
-      contentW = getContentWidth();
+    if (fitsAt(maxPx)) {
+      textEl.style.fontSize = maxPx + 'px';
+      return;
     }
 
-    if (curPx <= minPx && contentW > availW * 1.04) {
-      textEl.classList.remove('is-example-single-line');
-      textEl.style.fontSize = '';
+    let lo = minPx;
+    let hi = maxPx;
+    for (let iter = 0; iter < 12; iter++) {
+      const mid = (lo + hi) / 2;
+      if (fitsAt(mid)) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
     }
+    textEl.style.fontSize = (Math.floor(lo * 10) / 10) + 'px';
   }
 
   function refitActiveExampleText() {
@@ -852,15 +901,13 @@
       if (Array.isArray(chunk.enSegments) && chunk.enSegments.length > 0) {
         chunk.enSegments.forEach(function (seg) {
           if (seg.type === 'cloze') {
-            const cSpan = document.createElement('span');
-            if (clozeRevealed) {
-              cSpan.className = 'cloze-revealed';
-              cSpan.textContent = seg.original;
-            } else {
-              cSpan.className = 'cloze-blank';
-              cSpan.textContent = '(   )';
-            }
-            enSpan.appendChild(cSpan);
+            enSpan.appendChild(
+              createClozeSlotElement(
+                clozeRevealed ? seg.original : CLOZE_BLANK_LABEL,
+                clozeRevealed ? CLOZE_BLANK_LABEL : seg.original,
+                clozeRevealed
+              )
+            );
           } else {
             enSpan.appendChild(document.createTextNode(seg.text));
           }
@@ -875,15 +922,13 @@
       koSpan.className = 'chunk-ko' + (isPlaceholderKo ? ' is-loading' : '');
       koSpan.setAttribute('lang', 'ko');
       if (chunk.hasCloze) {
-        const cKo = document.createElement('span');
-        if (clozeRevealed) {
-          cKo.className = 'cloze-revealed';
-          cKo.textContent = koVal;
-        } else {
-          cKo.className = 'cloze-blank';
-          cKo.textContent = '(   )';
-        }
-        koSpan.appendChild(cKo);
+        koSpan.appendChild(
+          createClozeSlotElement(
+            clozeRevealed ? koVal : CLOZE_BLANK_LABEL,
+            clozeRevealed ? CLOZE_BLANK_LABEL : koVal,
+            clozeRevealed
+          )
+        );
       } else {
         koSpan.textContent = koVal;
       }
@@ -933,7 +978,7 @@
       renderExampleBilingualContent(textEl, chunkAlignment, step.clozeRevealed);
     } else if (exampleFace) {
       textEl.className = 'card-text pres-card-text is-example-single-line ' + typo.tierClass;
-      renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed);
+      renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed, { fixedClozeSlot: true });
     } else {
       textEl.className = 'card-text pres-card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
       renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed);
@@ -2262,7 +2307,7 @@
       renderExampleBilingualContent(textEl, chunkAlignment, clozeRevealed);
     } else if (exampleFace) {
       textEl.className = 'card-text is-example-single-line ' + typo.tierClass;
-      renderCardContent(textEl, visibleText, clozeResult, clozeRevealed);
+      renderCardContent(textEl, visibleText, clozeResult, clozeRevealed, { fixedClozeSlot: true });
     } else {
       textEl.className = 'card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
       renderCardContent(textEl, visibleText, clozeResult, clozeRevealed);
@@ -8681,6 +8726,12 @@
     bindEvents();
     renderAll();
     updateSyncUI({ syncFormInputs: true });
+
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () {
+        refitActiveExampleText();
+      });
+    }
 
     if (Sync) {
       restartAutoSyncInterval();

@@ -988,6 +988,210 @@
     };
   }
 
+  const PAST_PARTICIPLES = toSet([
+    'been', 'done', 'seen', 'made', 'given', 'taken', 'found', 'known', 'shown', 'written',
+    'spoken', 'broken', 'chosen', 'driven', 'eaten', 'fallen', 'forgotten', 'hidden', 'kept',
+    'left', 'lost', 'paid', 'put', 'read', 'sent', 'sold', 'spent', 'taught', 'told',
+    'understood', 'worn', 'won', 'built', 'brought', 'bought', 'caught', 'drawn', 'drunk',
+    'felt', 'fought', 'grown', 'heard', 'held', 'hurt', 'laid', 'led', 'lent', 'met',
+    'set', 'shut', 'sold', 'sung', 'sat', 'slept', 'stood', 'struck', 'sworn', 'torn',
+    'thought', 'thrown', 'woken', 'born', 'borne', 'cut', 'hit', 'let', 'run', 'become'
+  ]);
+
+  const IRREGULAR_PAST_VERBS = toSet([
+    'ran', 'went', 'came', 'saw', 'gave', 'took', 'made', 'found', 'said', 'told',
+    'became', 'built', 'wrote', 'spoke', 'kept', 'left', 'felt', 'brought', 'began',
+    'held', 'stood', 'heard', 'meant', 'met', 'paid', 'sat', 'led', 'grew', 'lost',
+    'fell', 'sent', 'understood', 'drew', 'broke', 'spent', 'rose', 'drove', 'bought',
+    'wore', 'chose', 'sought', 'threw', 'caught', 'dealt', 'won', 'forgot', 'sold',
+    'fought', 'taught', 'ate', 'sang', 'drank', 'swam', 'flew', 'slept', 'woke', 'rode',
+    'hid', 'bit', 'blew', 'froze', 'shook', 'stole', 'struck', 'tore', 'sank', 'rang',
+    'hung', 'laid', 'bent', 'lent', 'fed', 'shone', 'bound', 'forbade', 'forgave',
+    'overcame', 'undertook', 'withdrew', 'knew', 'got', 'thought', 'showed', 'was', 'were',
+    'had', 'did', 'could', 'would'
+  ]);
+
+  const BE_FORMS = toSet(['am', 'is', 'are', 'was', 'were', 'be', 'been', 'being']);
+  const PRESENT_PERF_AUX = toSet(['have', 'has']);
+
+  function isPastParticipleWord(w) {
+    if (!w) return false;
+    if (PAST_PARTICIPLES.has(w)) return true;
+    return /ed$/.test(w) && w.length >= 4 && !NON_VERB_ED.has(w);
+  }
+
+  /**
+   * 영어 동사 청크의 시제(past/present/future)와 태(passive)를 판별합니다.
+   */
+  function classifyVerbChunkTenseVoice(enChunk) {
+    const words = String(enChunk || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9'\s-]+/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+
+    if (words.length === 0) return { tense: 'present', passive: false };
+
+    let passive = false;
+    let isFuture = false;
+    let isPast = false;
+
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (w === 'will' || w === 'shall' || /'ll$/.test(w) || (w === 'going' && words[i + 1] === 'to')) {
+        isFuture = true;
+      }
+      if (w === 'was' || w === 'were' || w === 'had' || w === 'did' ||
+          w === "didn't" || w === "wasn't" || w === "weren't" || w === "hadn't" || w === "couldn't" || w === "wouldn't") {
+        isPast = true;
+      }
+      if (BE_FORMS.has(w)) {
+        for (let j = i + 1; j < words.length; j++) {
+          const nw = words[j];
+          if (NEGATION_WORDS.has(nw) || isLikelyAdverb(nw)) continue;
+          if (isPastParticipleWord(nw)) {
+            passive = true;
+          }
+          break;
+        }
+      }
+      if (PRESENT_PERF_AUX.has(w)) {
+        for (let j = i + 1; j < words.length; j++) {
+          const nw = words[j];
+          if (NEGATION_WORDS.has(nw) || isLikelyAdverb(nw)) continue;
+          if (nw === 'been' || isPastParticipleWord(nw)) {
+            isPast = true;
+          }
+          break;
+        }
+      }
+    }
+
+    if (!isPast && !isFuture) {
+      for (let i = 0; i < words.length; i++) {
+        const w = words[i];
+        if (IRREGULAR_PAST_VERBS.has(w)) {
+          isPast = true;
+          break;
+        }
+        if (/ed$/.test(w) && w.length >= 4 && !NON_VERB_ED.has(w) && !passive) {
+          isPast = true;
+          break;
+        }
+      }
+    }
+
+    const tense = isFuture ? 'future' : (isPast ? 'past' : 'present');
+    return { tense: tense, passive: passive };
+  }
+
+  function hasYangVowel(hangulChar) {
+    const code = hangulChar ? hangulChar.charCodeAt(0) : 0;
+    if (code < 0xAC00 || code > 0xD7A3) return false;
+    const jung = Math.floor(((code - 0xAC00) % 588) / 28);
+    // 0: ㅏ, 8: ㅗ
+    return jung === 0 || jung === 8;
+  }
+
+  /**
+   * 한국어 동사 청크 해석이 명사형/분사형('변경됨', '발견', '사용함', '열림' 등)이면
+   * 영어 동사의 시제·태에 맞는 한국어 서술어 어미('~했다', '~한다', '~되었다', '~된다' 등)로 정규화합니다.
+   */
+  function ensureKoreanVerbPredicate(koText, enChunk) {
+    const raw = String(koText || '').replace(/\s+/g, ' ').trim();
+    if (!raw || raw === '…' || raw === '—') return raw;
+    if (!/[\uAC00-\uD7A3]/.test(raw)) return raw;
+
+    const punctMatch = raw.match(/([.!?]+)$/);
+    const punct = punctMatch ? punctMatch[1] : '';
+    const stem = (punct ? raw.slice(0, -punct.length) : raw).trim();
+    if (!stem) return raw;
+
+    // 이미 한국어 서술어 어미로 끝나는 경우 그대로 유지
+    if (/(?:다|요|니다|세요|시오|라)$/.test(stem)) {
+      return stem + punct;
+    }
+
+    const tv = classifyVerbChunkTenseVoice(enChunk);
+    const isPast = tv.tense === 'past';
+    const isFuture = tv.tense === 'future';
+    const isPassive = tv.passive;
+
+    const haEnd = isFuture ? '할 것이다' : (isPast ? '했다' : '한다');
+    const doeEnd = isFuture ? '될 것이다' : (isPast ? '되었다' : '된다');
+
+    const rules = [
+      { re: /바뀜$/, rep: isFuture ? '바뀔 것이다' : (isPast ? '바뀌었다' : '바뀐다') },
+      { re: /열림$/, rep: isFuture ? '열릴 것이다' : (isPast ? '열렸다' : '열린다') },
+      { re: /닫힘$/, rep: isFuture ? '닫힐 것이다' : (isPast ? '닫혔다' : '닫힌다') },
+      { re: /있음$/, rep: isFuture ? '있을 것이다' : (isPast ? '있었다' : '있다') },
+      { re: /없음$/, rep: isFuture ? '없을 것이다' : (isPast ? '없었다' : '없다') },
+      { re: /짐$/, rep: isFuture ? '질 것이다' : (isPast ? '졌다' : '진다') },
+      { re: /진$/, rep: isFuture ? '질 것이다' : (isPast ? '졌다' : '진다') },
+      { re: /됨$/, rep: isPassive ? doeEnd : haEnd },
+      { re: /된$/, rep: isPassive ? doeEnd : haEnd },
+      { re: /되는$/, rep: isPassive ? doeEnd : haEnd },
+      { re: /함$/, rep: haEnd },
+      { re: /한$/, rep: haEnd },
+      { re: /하는$/, rep: haEnd }
+    ];
+
+    for (let i = 0; i < rules.length; i++) {
+      if (rules[i].re.test(stem)) {
+        return stem.replace(rules[i].re, rules[i].rep) + punct;
+      }
+    }
+
+    // "~음" 명사형 어미 (받음 -> 받았다/받는다, 찾음 -> 찾았다/찾는다)
+    if (stem.length >= 2 && stem.endsWith('음')) {
+      const base = stem.slice(0, -1);
+      const last = base.charAt(base.length - 1);
+      if (last === '들') {
+        return base.slice(0, -1) + (isPast ? '들었다' : '든다') + punct;
+      }
+      const pastEnd = hasYangVowel(last) ? '았다' : '었다';
+      const presEnd = isFuture ? '을 것이다' : '는다';
+      return base + (isPast ? pastEnd : presEnd) + punct;
+    }
+
+    // 마지막 글자에 ㅁ 받침 (바꿈 -> 바꾸었다/바꾼다, 감 -> 갔다/간다, 봄 -> 보았다/본다)
+    const lastCh = stem.charAt(stem.length - 1);
+    const code = lastCh.charCodeAt(0);
+    if (code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 === 16) {
+      const base = stem.slice(0, -1);
+      const openCode = code - 16;
+      const openChar = String.fromCharCode(openCode);
+      const special = {
+        '하': haEnd,
+        '되': doeEnd,
+        '꾸': isFuture ? '꿀 것이다' : (isPast ? '꾸었다' : '꾼다'),
+        '가': isFuture ? '갈 것이다' : (isPast ? '갔다' : '간다'),
+        '오': isFuture ? '올 것이다' : (isPast ? '왔다' : '온다'),
+        '보': isFuture ? '볼 것이다' : (isPast ? '보았다' : '본다'),
+        '주': isFuture ? '줄 것이다' : (isPast ? '주었다' : '준다'),
+        '쓰': isFuture ? '쓸 것이다' : (isPast ? '썼다' : '쓴다'),
+        '나': isFuture ? '날 것이다' : (isPast ? '났다' : '난다')
+      };
+      if (special[openChar]) {
+        return base + special[openChar] + punct;
+      }
+      const nChar = String.fromCharCode(openCode + 4);
+      const rChar = String.fromCharCode(openCode + 8);
+      if (isFuture) return base + rChar + ' 것이다' + punct;
+      if (isPast) return base + openChar + (hasYangVowel(openChar) ? '았다' : '었다') + punct;
+      return base + nChar + '다' + punct;
+    }
+
+    // 일반 명사형 폴백 ("변경" -> "변경했다", "이해" -> "이해한다", "복원" -> "복원되었다")
+    return stem + (isPassive ? doeEnd : haEnd) + punct;
+  }
+
+  function normalizeChunkVerbKo(ko, en, role) {
+    if (String(role || '').toUpperCase() !== 'V') return ko;
+    return ensureKoreanVerbPredicate(ko, en);
+  }
+
+
   /**
    * 영어 빈칸(Cloze) 매칭 구간을 청크 오프셋과 교차 판정해 영어/한국어 동기화 데이터를 생성합니다.
    */
@@ -1006,7 +1210,9 @@
       const c = chunks[i];
       if (!c || typeof c !== 'object') continue;
       const en = String(c.en || '').replace(/\s+/g, ' ').trim();
-      const ko = String(c.ko || '').replace(/\s+/g, ' ').trim();
+      const rawKo = String(c.ko || '').replace(/\s+/g, ' ').trim();
+      const role = typeof c.role === 'string' && c.role.trim() ? c.role.trim() : 'M';
+      const ko = normalizeChunkVerbKo(rawKo, en, role);
       if (!en && !ko) continue;
       if (fullSentence.length > 0 && en) fullSentence += ' ';
       const start = fullSentence.length;
@@ -1015,7 +1221,7 @@
       normalized.push({
         en: en,
         ko: ko,
-        role: typeof c.role === 'string' && c.role.trim() ? c.role.trim() : 'M',
+        role: role,
         start: start,
         end: end,
         hasCloze: false,
@@ -1129,8 +1335,9 @@
       '   예: "When it rained, / she / opened / her umbrella." -> "비가 왔을 때, / 그녀는 / 펼쳤다 / 그녀의 우산을."',
       '3. 조동사·부정어·완료/진행/수동 조동사·구동사 결합은 하나의 동사 청크(V)로 묶으세요.',
       '4. 나머지는 문장성분(O, IO/DO, SC/OC, 전치사구, 부정사구, 분사구, 부사구, 종속절·관계절) 단위로 끊으세요.',
-      '5. 영어 청크 개수와 한국어 직독직해 청크 개수는 반드시 1:1로 정확히 일치해야 합니다.',
-      '6. 설명 없이 아래 JSON 배열 형식으로만 출력하세요. (i는 입력 번호 그대로 유지)',
+      '5. 문장의 동사(V) 청크 해석에는 반드시 한국어 서술어 어미(~한다/~했다/~되었다/~이다 등)를 사용하세요. (\'변경됨\', \'발견됨\', \'사용\' 같은 명사형·분사형 금지)',
+      '6. 영어 청크 개수와 한국어 직독직해 청크 개수는 반드시 1:1로 정확히 일치해야 합니다.',
+      '7. 설명 없이 아래 JSON 배열 형식으로만 출력하세요. (i는 입력 번호 그대로 유지)',
       '[{"i":1,"chunks":[{"en":"Smartphones","ko":"스마트폰은","role":"S"},{"en":"have become","ko":"되었다","role":"V"}]}]',
       '',
       '[입력 목록]'
@@ -1324,10 +1531,8 @@
     return fetchImpl(url);
   }
 
-  function translateSingleChunkText(text, fetchImpl, timeoutMs) {
-    const q = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!q) return Promise.resolve('');
-    const googleUrl = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=' + encodeURIComponent(q);
+  function fetchSingleTranslation(query, fetchImpl, timeoutMs) {
+    const googleUrl = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=' + encodeURIComponent(query);
     return fetchWithTimeout(fetchImpl, googleUrl, timeoutMs)
       .then(function (res) {
         if (!res || !res.ok) throw new Error('google_http_error');
@@ -1343,7 +1548,7 @@
         throw new Error('google_empty');
       })
       .catch(function () {
-        const mmUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(q) + '&langpair=en|ko';
+        const mmUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(query) + '&langpair=en|ko';
         return fetchWithTimeout(fetchImpl, mmUrl, timeoutMs)
           .then(function (res) {
             if (!res || !res.ok) throw new Error('mm_http_error');
@@ -1353,7 +1558,7 @@
             const txt = data && data.responseData && typeof data.responseData.translatedText === 'string'
               ? data.responseData.translatedText.replace(/\s+/g, ' ').trim()
               : '';
-            if (txt && txt.toLowerCase() !== q.toLowerCase()) {
+            if (txt && txt.toLowerCase() !== query.toLowerCase()) {
               return txt;
             }
             return '';
@@ -1362,6 +1567,34 @@
             return '';
           });
       });
+  }
+
+  function translateSingleChunkText(text, fetchImpl, timeoutMs, role) {
+    const q = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!q) return Promise.resolve('');
+    const isVerb = String(role || '').toUpperCase() === 'V';
+    const hasLeadingPronoun = /^(?:i|you|he|she|it|we|they)\b/i.test(q);
+    if (isVerb && !hasLeadingPronoun) {
+      const firstWord = cleanWord(q.split(/\s+/)[0]);
+      const isPluralBe = firstWord === 'are' || firstWord === 'were';
+      const dummy = isPluralBe ? 'They ' : 'He ';
+      const framed = dummy + q.replace(/[.!?]+$/, '') + '.';
+      return fetchSingleTranslation(framed, fetchImpl, timeoutMs).then(function (ko) {
+        if (ko) {
+          const stripped = ko
+            .replace(/^(?:그는|그가|그녀는|그녀가|그들은|그들이|그것은|그것이)\s+/, '')
+            .replace(/[.]+$/, '')
+            .trim();
+          if (stripped) return ensureKoreanVerbPredicate(stripped, q);
+        }
+        return fetchSingleTranslation(q, fetchImpl, timeoutMs).then(function (bare) {
+          return bare ? ensureKoreanVerbPredicate(bare, q) : '';
+        });
+      });
+    }
+    return fetchSingleTranslation(q, fetchImpl, timeoutMs).then(function (ko) {
+      return (isVerb && ko) ? ensureKoreanVerbPredicate(ko, q) : ko;
+    });
   }
 
   /**
@@ -1401,8 +1634,9 @@
       if (!fetchImpl) {
         return Promise.resolve({ en: en, ko: '', role: role, translated: false });
       }
-      return translateSingleChunkText(en, fetchImpl, timeoutMs).then(function (ko) {
-        return { en: en, ko: ko, role: role, translated: Boolean(ko) };
+      return translateSingleChunkText(en, fetchImpl, timeoutMs, role).then(function (ko) {
+        const finalKo = ko ? normalizeChunkVerbKo(ko, en, role) : '';
+        return { en: en, ko: finalKo, role: role, translated: Boolean(finalKo) };
       });
     });
 
@@ -1424,6 +1658,8 @@
     MAX_CHUNKS: MAX_CHUNKS,
     splitEnglishSentence: splitEnglishSentence,
     chunksMatchSentence: chunksMatchSentence,
+    classifyVerbChunkTenseVoice: classifyVerbChunkTenseVoice,
+    ensureKoreanVerbPredicate: ensureKoreanVerbPredicate,
     translateChunksAuto: translateChunksAuto,
     parseSlashChunkPair: parseSlashChunkPair,
     alignClozeToChunks: alignClozeToChunks,

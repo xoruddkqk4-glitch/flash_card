@@ -4263,6 +4263,31 @@ kbd {
   animation: clozeRevealPop 160ms ease-out;
 }
 
+.cloze-slot {
+  display: inline-grid;
+  vertical-align: baseline;
+  align-items: baseline;
+  justify-items: center;
+}
+
+.cloze-slot > .cloze-sizer,
+.cloze-slot > .cloze-blank,
+.cloze-slot > .cloze-revealed {
+  grid-area: 1 / 1;
+}
+
+.cloze-slot > .cloze-sizer {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+  padding: 0 0.42em;
+  margin: 0 0.08em;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.25;
+}
+
 @keyframes clozeRevealPop {
   from {
     opacity: 0.45;
@@ -6054,25 +6079,6 @@ kbd {
   opacity: 0.72;
 }
 
-.card-text.is-example-single-line {
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-
-.card-text.is-example-single-line .example-bilingual-block.is-interlinear {
-  flex-wrap: nowrap;
-  justify-content: center;
-  width: max-content;
-  max-width: none;
-  margin: 0 auto;
-}
-
-.card-text.is-example-single-line .chunk-en,
-.card-text.is-example-single-line .chunk-ko {
-  white-space: nowrap;
-}
-
 .chunk-ko.is-loading {
   color: var(--text-muted);
   opacity: 0.65;
@@ -6154,6 +6160,40 @@ kbd {
   text-align: center;
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+
+/* 예문 면 단일 행 강제 (빈칸 유무와 무관하게 영어 1행 / 직독직해 1행 최대 너비 정렬) */
+.card-text.is-example-single-line {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.card-text.is-example-single-line .example-single-wrap {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.card-text.is-example-single-line .example-bilingual-block.is-interlinear {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  width: auto;
+  max-width: none;
+  margin: 0;
+}
+
+.card-text.is-example-single-line .chunk-pair {
+  flex: 0 0 auto;
+  max-width: none;
+}
+
+.card-text.is-example-single-line .chunk-en,
+.card-text.is-example-single-line .chunk-ko {
+  white-space: nowrap;
 }
 
 .chunk-sep {
