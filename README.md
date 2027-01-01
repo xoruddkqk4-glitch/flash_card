@@ -200,3 +200,7 @@
 ## [2027-01-01 20:44] 업데이트 이력 (Commit ID: fe16760)
 - **수정 내용**: `🏆 Hall of Fame` 버튼 위치 이동 및 짝 맞추기 TOP 5 Hall of Fame 전환 (`index.html`, `js/storage.js`, `js/app.js`, `css/style.css`) — 학습 툴바의 `🏆 Hall of Fame` 버튼(`#btn-match-hall-of-fame`)을 `짝 맞추기` 버튼 바로 우측으로 이동하고, 기존 테스트 Hall of Fame 모달·결과 저장 박스(`#test-hof-*`)를 제거해 `state.matchHistory` 기반 짝 맞추기 TOP 5 모달(`#match-hof-modal`: 목표 쌍 필터·전체/현재 덱 범위 필터·개별 삭제·`📊 전체 기록 보기` 전환)로 전환, `FlashcardApp.Storage.getTopMatchRecords()` 추가 및 `compareByAvgSpeed` 동점 기준(`mistakes`) 보강(기존 짝 맞추기 `📊 기록` UI·저장 데이터 및 `testHistory` 동기화 하위 호환 유지)
 - **검증 결과**: `node --check` (`js/storage.js`, `js/app.js`) 구문 오류 0건, Node.js 정적/단위 검사 통과(`ALL CHECKS PASSED`: `getTopMatchRecords` 전체 쌍/특정 쌍/덱 필터/동점(`mistakes`)/TOP 5 제한 확인, `test-hof` 계열 잔여 참조 0건, 신규 DOM ID 7종 `index.html`↔`js/app.js` 일치 및 `btn-mode-match` 바로 우측 배치 순서 확인)
+
+## [2027-01-01 20:57] 업데이트 이력 (Commit ID: cca23c8)
+- **수정 내용**: 인쇄 / PDF 저장 시 기본 파일명을 현재 덱 이름으로 자동 지정 (`js/app.js`) — `buildPrintPdfTitle(deck)`(파일명 금지 문자 `\ / : * ? " < > |` → `_` 치환 및 공백 정리, 빈 이름 시 `플래시카드` 폴백)·`applyPrintDocumentTitle(deck)`·`restorePrintDocumentTitle()` 추가, `executePrint()`에서 `window.print()` 직전 및 `beforeprint` 이벤트(`Ctrl+P` 직접 인쇄 포함) 시 `document.title`을 덱 이름으로 설정하고 `afterprint`(`clearPrintRoot()`)에서 원래 제목으로 복원
+- **검증 결과**: `node --check js/app.js` 구문 오류 0건, Node.js 단위/정적 검증 통과(`ALL PRINT TITLE CHECKS PASSED`: 금지 문자 치환·공백 정리·기본값 폴백, 백업/적용/복원 흐름, `executePrint()` 호출 순서 및 `beforeprint`/`afterprint` 등록 확인)
