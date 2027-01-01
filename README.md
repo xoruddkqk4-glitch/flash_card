@@ -204,3 +204,7 @@
 ## [2027-01-01 20:57] 업데이트 이력 (Commit ID: cca23c8)
 - **수정 내용**: 인쇄 / PDF 저장 시 기본 파일명을 현재 덱 이름으로 자동 지정 (`js/app.js`) — `buildPrintPdfTitle(deck)`(파일명 금지 문자 `\ / : * ? " < > |` → `_` 치환 및 공백 정리, 빈 이름 시 `플래시카드` 폴백)·`applyPrintDocumentTitle(deck)`·`restorePrintDocumentTitle()` 추가, `executePrint()`에서 `window.print()` 직전 및 `beforeprint` 이벤트(`Ctrl+P` 직접 인쇄 포함) 시 `document.title`을 덱 이름으로 설정하고 `afterprint`(`clearPrintRoot()`)에서 원래 제목으로 복원
 - **검증 결과**: `node --check js/app.js` 구문 오류 0건, Node.js 단위/정적 검증 통과(`ALL PRINT TITLE CHECKS PASSED`: 금지 문자 치환·공백 정리·기본값 폴백, 백업/적용/복원 흐름, `executePrint()` 호출 순서 및 `beforeprint`/`afterprint` 등록 확인)
+
+## [2027-01-01 21:02] 업데이트 이력 (Commit ID: f4bfc72)
+- **수정 내용**: 연습용(빈칸8개) 인쇄 첫 열 텍스트 최대 2행 줄바꿈 및 동적 글자 크기 축소 적용 (`css/style.css`, `js/print.js`) — `.print-practice-text`를 `white-space: normal`·`word-break: keep-all`·`overflow-wrap: anywhere`·`max-height: 100%`로 전환하고 실제 인쇄 첫 칸 상하 여백을 `0.6mm`로 조정, `tokenizePracticeText`·`countPracticeWrappedLines` 기반 2행 줄바꿈 시뮬레이션과 행 높이 상한을 반영한 이진 탐색 `computePracticeFontPt` 및 가로/세로(2행·셀 높이) 통합 `fitPreviewPracticeTexts` 미리보기 보정 구현
+- **검증 결과**: `node --check js/print.js` 구문 오류 0건, Node.js 단위/CSS 검증 통과(`ALL PRACTICE 2-LINE CHECKS PASSED`, `css/style.css` 중괄호 `901/901`: 짧은 단어 기본 크기 유지, 긴 한·영 구문 약 `1.91x` 확대, 쉼표 구분/장문 단일 토큰 2행 적합 및 30행 세로 높이 상한 `5.48pt` 준수 확인)
