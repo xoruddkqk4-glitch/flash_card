@@ -593,6 +593,8 @@
     if (!canonicalKo) return document.createTextNode('');
     const slot = document.createElement('span');
     slot.className = 'cloze-slot is-gloss-mask';
+    slot.setAttribute('data-gloss-revealed', isRevealed ? 'true' : 'false');
+    slot.setAttribute('data-gloss-text', canonicalKo);
 
     const base = document.createElement('span');
     base.className = 'cloze-slot-base gloss-mask-base';
@@ -670,11 +672,19 @@
     return Boolean(state && state.settings && state.settings.showChunkGloss !== false);
   }
 
-  function isNonClozeGlossMaskFace(deck, card, actualSideIdx, chunkAlignment, clozeResult) {
-    if (!deck || !card || !isExampleFace(deck, actualSideIdx) || !isChunkGlossEnabled()) return false;
-    if (!chunkAlignment || !Array.isArray(chunkAlignment.chunks) || chunkAlignment.chunks.length === 0) return false;
-    const hasCloze = Boolean((clozeResult && clozeResult.hasMatch) || chunkAlignment.hasMatch);
-    return !hasCloze;
+  let revealedChunkGlossKey = '';
+  const revealedChunkGlossIndices = new Set();
+
+  function syncRevealedChunkGlossScope(scopeKey) {
+    if (revealedChunkGlossKey !== scopeKey) {
+      revealedChunkGlossKey = scopeKey;
+      revealedChunkGlossIndices.clear();
+    }
+  }
+
+  function resetRevealedChunkGlosses() {
+    revealedChunkGlossKey = '';
+    revealedChunkGlossIndices.clear();
   }
 
   function measureElementSize(el) {
@@ -968,14 +978,13 @@
     if (!alignment || !Array.isArray(alignment.chunks) || alignment.chunks.length === 0) return;
 
     const opts = options && typeof options === 'object' ? options : {};
-    const maskAllGloss = Boolean(opts.maskAllGloss) && !alignment.hasMatch;
-    const glossRevealed = Boolean(opts.glossRevealed);
+    const toggleableNonClozeGloss = Boolean(opts.toggleableNonClozeGloss);
+    const revealedSet = opts.revealedChunkIndices instanceof Set ? opts.revealedChunkIndices : null;
 
     const block = document.createElement('div');
     block.className = 'example-bilingual-block is-interlinear';
     block.setAttribute('data-cloze-revealed', clozeRevealed ? 'true' : 'false');
-    block.setAttribute('data-gloss-masked', maskAllGloss ? 'true' : 'false');
-    block.setAttribute('data-gloss-revealed', !maskAllGloss || glossRevealed ? 'true' : 'false');
+    block.setAttribute('data-gloss-toggleable', toggleableNonClozeGloss ? 'true' : 'false');
 
     alignment.chunks.forEach(function (chunk, idx) {
       if (idx > 0) {
@@ -1012,8 +1021,32 @@
       koSpan.setAttribute('lang', 'ko');
       if (chunk.hasCloze) {
         koSpan.appendChild(createClozeSlotElement(koVal, clozeRevealed));
-      } else if (maskAllGloss && koVal && !isPlaceholderKo) {
-        koSpan.appendChild(createGlossMaskSlotElement(koVal, glossRevealed));
+      } else if (toggleableNonClozeGloss && koVal && !isPlaceholderKo) {
+        const isRevealed = Boolean(revealedSet && revealedSet.has(idx));
+        koSpan.classList.add('is-gloss-toggleable');
+        koSpan.setAttribute('role', 'button');
+        koSpan.setAttribute('aria-pressed', String(isRevealed));
+        koSpan.title = isRevealed ? '클릭하여 해석 다시 가리기' : '클릭하여 해석 보기';
+        const slotEl = createGlossMaskSlotElement(koVal, isRevealed);
+        koSpan.appendChild(slotEl);
+        koSpan.addEventListener('click', function (e) {
+          if (typeof e.button === 'number' && e.button !== 0) return;
+          e.stopPropagation();
+          const currentlyRevealed = slotEl.getAttribute('data-gloss-revealed') === 'true';
+          const nextRevealed = !currentlyRevealed;
+          if (revealedSet) {
+            if (nextRevealed) revealedSet.add(idx);
+            else revealedSet.delete(idx);
+          }
+          slotEl.setAttribute('data-gloss-revealed', nextRevealed ? 'true' : 'false');
+          const ov = slotEl.querySelector('.cloze-slot-overlay');
+          if (ov) {
+            ov.className = 'cloze-slot-overlay ' + (nextRevealed ? 'gloss-mask-revealed' : 'gloss-mask-hidden');
+            ov.textContent = nextRevealed ? koVal : '···';
+          }
+          koSpan.setAttribute('aria-pressed', String(nextRevealed));
+          koSpan.title = nextRevealed ? '클릭하여 해석 다시 가리기' : '클릭하여 해석 보기';
+        });
       } else {
         koSpan.textContent = koVal;
       }
@@ -1051,8 +1084,6 @@
     const prep = exampleFace ? getOrPrepareChunkAlignment(deck, card, step.sideIdx, { allowAuto: glossEnabled }) : null;
     const chunkAlignment = prep ? prep.alignment : null;
     const showBilingual = Boolean(exampleFace && glossEnabled && chunkAlignment);
-    const isGlossMaskFace = isNonClozeGlossMaskFace(deck, card, step.sideIdx, chunkAlignment, clozeResult);
-    const glossRevealed = isGlossMaskFace ? Boolean(step.glossRevealed) : true;
 
     syncChunkGlossButton(dom['btn-pres-chunk-gloss'], exampleFace, glossEnabled, Boolean(prep && prep.isCached));
 
@@ -1061,15 +1092,18 @@
     const textEl = dom['pres-card-text'];
     textEl.style.fontSize = '';
     if (showBilingual) {
+      syncRevealedChunkGlossScope('pres::' + deck.id + '::' + card.id + '::' + step.sideIdx);
       textEl.className = 'card-text pres-card-text is-bilingual-example is-example-single-line ' + typo.tierClass;
       renderExampleBilingualContent(textEl, chunkAlignment, step.clozeRevealed, {
-        maskAllGloss: isGlossMaskFace,
-        glossRevealed: glossRevealed
+        toggleableNonClozeGloss: true,
+        revealedChunkIndices: revealedChunkGlossIndices
       });
     } else if (exampleFace) {
+      resetRevealedChunkGlosses();
       textEl.className = 'card-text pres-card-text is-example-single-line ' + typo.tierClass;
       renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed, { fixedClozeSlot: true });
     } else {
+      resetRevealedChunkGlosses();
       textEl.className = 'card-text pres-card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
       renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed);
     }
@@ -1086,16 +1120,12 @@
     state.settings.showChunkGloss = nextEnabled;
     persistState({ skipAutoSync: true });
 
+    resetRevealedChunkGlosses();
     if (source === 'presentation' && presentation.active && !presentation.isFinished) {
       const ref = getPresentationDeckAndCard();
-      const prevStep = presentation.steps[presentation.stepIndex];
-      if (ref.deck && ref.card && prevStep) {
-        presentation.steps = buildPresentationSteps(ref.deck, ref.card);
-        const matchIdx = presentation.steps.findIndex(function (s) {
-          return s.sideIdx === prevStep.sideIdx && Boolean(s.clozeRevealed) === Boolean(prevStep.clozeRevealed);
-        });
-        presentation.stepIndex = matchIdx !== -1 ? matchIdx : 0;
-        renderPresentationStep(null, false);
+      const step = presentation.steps[presentation.stepIndex];
+      if (ref.deck && ref.card && step) {
+        renderPresentationCardFace(ref.deck, ref.card, step);
       }
     } else {
       const deck = Storage.getActiveDeck(state);
@@ -2395,25 +2425,24 @@
     const prep = exampleFace ? getOrPrepareChunkAlignment(deck, card, actualSideIdx, { allowAuto: glossEnabled }) : null;
     const chunkAlignment = prep ? prep.alignment : null;
     const showBilingual = Boolean(exampleFace && glossEnabled && chunkAlignment);
-    const isGlossMaskFace = isNonClozeGlossMaskFace(deck, card, actualSideIdx, chunkAlignment, clozeResult);
-    const glossRevealed = isGlossMaskFace && Boolean(session.glossRevealed);
-    if (!isGlossMaskFace) {
-      session.glossRevealed = false;
-    }
+    session.glossRevealed = false;
 
     syncChunkGlossButton(dom['btn-card-chunk-gloss'], exampleFace, glossEnabled, Boolean(prep && prep.isCached));
 
     textEl.style.fontSize = '';
     if (showBilingual) {
+      syncRevealedChunkGlossScope('study::' + deck.id + '::' + card.id + '::' + actualSideIdx);
       textEl.className = 'card-text is-bilingual-example is-example-single-line ' + typo.tierClass;
       renderExampleBilingualContent(textEl, chunkAlignment, clozeRevealed, {
-        maskAllGloss: isGlossMaskFace,
-        glossRevealed: glossRevealed
+        toggleableNonClozeGloss: true,
+        revealedChunkIndices: revealedChunkGlossIndices
       });
     } else if (exampleFace) {
+      resetRevealedChunkGlosses();
       textEl.className = 'card-text is-example-single-line ' + typo.tierClass;
       renderCardContent(textEl, visibleText, clozeResult, clozeRevealed, { fixedClozeSlot: true });
     } else {
+      resetRevealedChunkGlosses();
       textEl.className = 'card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
       renderCardContent(textEl, visibleText, clozeResult, clozeRevealed);
     }
@@ -2451,11 +2480,6 @@
       dom['card-hint'].textContent = isTouchDevice()
         ? '카드를 탭하면 ( ) 빈칸의 단어가 공개됩니다'
         : '카드 클릭 또는 Space 키로 ( ) 빈칸 단어 확인';
-    } else if (isGlossMaskFace && !glossRevealed) {
-      dom['label-flip'].textContent = '직독직해 보기';
-      dom['card-hint'].textContent = isTouchDevice()
-        ? '카드를 탭하면 가려진 직독직해가 공개됩니다'
-        : '카드 클릭 또는 Space 키로 가려진 직독직해 확인';
     } else if (isLastFace) {
       dom['label-flip'].textContent = (nextActualSideIdx + 1) + '면으로 돌아가기';
       dom['card-hint'].textContent = isTouchDevice()
@@ -3017,8 +3041,9 @@
     if (!deck || !card || currentTab !== 'study') return;
     const activeSides = getActiveSideIndices(deck, card);
     const safePos = Math.max(0, Math.min(activeSides.length - 1, pos));
-    if (deck.session.faceIndex === safePos && !deck.session.clozeRevealed && !deck.session.glossRevealed) return;
+    if (deck.session.faceIndex === safePos && !deck.session.clozeRevealed && !deck.session.glossRevealed && revealedChunkGlossIndices.size === 0) return;
     TTS.stop();
+    resetRevealedChunkGlosses();
     deck.session.faceIndex = safePos;
     deck.session.isFlipped = safePos > 0;
     deck.session.clozeRevealed = false;
@@ -3041,7 +3066,7 @@
     const actualSideIdx = activeSides[safeFaceIdx];
     const clozeResult = getClozeForSide(deck, card, actualSideIdx);
 
-    // 1단계: 빈칸이 있고 아직 공개되지 않았다면 같은 면에서 단어만 공개
+    // 1단계: 빈칸이 있고 아직 공개되지 않았다면 같은 면에서 단어만 공개 (개별 청크 해석 토글 상태 유지)
     if (clozeResult && clozeResult.hasMatch && !deck.session.clozeRevealed) {
       deck.session.clozeRevealed = true;
       deck.updatedAt = Date.now();
@@ -3051,20 +3076,8 @@
       return;
     }
 
-    // 1-b단계: 빈칸이 없는 직독직해 면에서 해석이 가려져 있다면 전체 해석 일괄 공개 (TTS 중복 재생 없음)
-    const prepForAdvance = isExampleFace(deck, actualSideIdx) && isChunkGlossEnabled()
-      ? getOrPrepareChunkAlignment(deck, card, actualSideIdx, { allowAuto: true })
-      : null;
-    const alignmentForAdvance = prepForAdvance ? prepForAdvance.alignment : null;
-    if (isNonClozeGlossMaskFace(deck, card, actualSideIdx, alignmentForAdvance, clozeResult) && !deck.session.glossRevealed) {
-      deck.session.glossRevealed = true;
-      deck.updatedAt = Date.now();
-      persistState();
-      renderStudyView(deck);
-      return;
-    }
-
     // 2단계: 다음 면으로 이동 (마지막 면이면 첫 면으로 순환)
+    resetRevealedChunkGlosses();
     const nextFaceIdx = (safeFaceIdx + 1) % activeSides.length;
     deck.session.faceIndex = nextFaceIdx;
     deck.session.isFlipped = nextFaceIdx > 0;
@@ -3086,6 +3099,7 @@
     if (!deck || currentTab !== 'study' || deck.session.order.length === 0) return;
     if (deck.session.isCompleted) {
       TTS.stop();
+      resetRevealedChunkGlosses();
       deck.session.isCompleted = false;
       deck.session.faceIndex = 0;
       deck.session.clozeRevealed = false;
@@ -3101,6 +3115,7 @@
     }
     if (deck.session.index <= 0) return;
     TTS.stop();
+    resetRevealedChunkGlosses();
     deck.session.index--;
     deck.session.faceIndex = 0;
     deck.session.clozeRevealed = false;
@@ -3117,6 +3132,7 @@
     const deck = Storage.getActiveDeck(state);
     if (!deck || currentTab !== 'study' || deck.session.isCompleted || deck.session.order.length === 0) return;
     TTS.stop();
+    resetRevealedChunkGlosses();
     if (deck.session.index >= deck.session.order.length - 1) {
       deck.session.isCompleted = true;
       deck.session.faceIndex = 0;
@@ -3236,6 +3252,7 @@
     const deck = Storage.getActiveDeck(state);
     if (!deck) return;
     TTS.stop();
+    resetRevealedChunkGlosses();
     deck.session.reverseMode = !deck.session.reverseMode;
     deck.session.faceIndex = 0;
     deck.session.clozeRevealed = false;
@@ -6713,19 +6730,15 @@
   function buildPresentationSteps(deck, card) {
     if (!deck || !card) return [];
     const activeSides = getActiveSideIndices(deck, card);
-    const sides = getCardSides(deck, card);
     const steps = [];
     for (let i = 0; i < activeSides.length; i++) {
       const sideIdx = activeSides[i];
       const clozeResult = getClozeForSide(deck, card, sideIdx);
       if (clozeResult && clozeResult.hasMatch) {
-        steps.push({ sideIdx: sideIdx, clozeRevealed: false, hasGlossMask: false, glossRevealed: false, isPrompt: true });
-        steps.push({ sideIdx: sideIdx, clozeRevealed: true, hasGlossMask: false, glossRevealed: false, isPrompt: false });
-      } else if (isExampleFace(deck, sideIdx) && isChunkGlossEnabled() && (sides[sideIdx] || '').trim()) {
-        steps.push({ sideIdx: sideIdx, clozeRevealed: false, hasGlossMask: true, glossRevealed: false, isPrompt: true });
-        steps.push({ sideIdx: sideIdx, clozeRevealed: false, hasGlossMask: true, glossRevealed: true, isPrompt: false });
+        steps.push({ sideIdx: sideIdx, clozeRevealed: false, isPrompt: true });
+        steps.push({ sideIdx: sideIdx, clozeRevealed: true, isPrompt: false });
       } else {
-        steps.push({ sideIdx: sideIdx, clozeRevealed: false, hasGlossMask: false, glossRevealed: false, isPrompt: i === 0 });
+        steps.push({ sideIdx: sideIdx, clozeRevealed: false, isPrompt: i === 0 });
       }
     }
     return steps;
@@ -6863,8 +6876,7 @@
     dom['pres-progress-text'].textContent = (presentation.index + 1) + ' / ' + presentation.order.length;
     if (sideCount >= 3) {
       const clozeTag = hasCloze ? (step.clozeRevealed ? ' · 정답 공개' : ' · 빈칸') : '';
-      const glossTag = (!hasCloze && step.hasGlossMask) ? (step.glossRevealed ? ' · 해석 공개' : ' · 해석 가림') : '';
-      dom['pres-face-badge'].textContent = (step.sideIdx + 1) + '/' + sideCount + ' · ' + sideLabels[step.sideIdx] + clozeTag + glossTag;
+      dom['pres-face-badge'].textContent = (step.sideIdx + 1) + '/' + sideCount + ' · ' + sideLabels[step.sideIdx] + clozeTag;
       dom['pres-watermark'].setAttribute('data-letter', String(step.sideIdx + 1));
     } else {
       dom['pres-face-badge'].textContent = (isBackVisual ? 'A · ' : 'Q · ') + sideLabels[step.sideIdx];
@@ -6892,7 +6904,7 @@
     updatePresentationControlsUI();
     updatePresentationTimerUI();
 
-    if (shouldSpeak && presentation.autoTts && !presentation.paused && !(step.hasGlossMask && step.glossRevealed)) {
+    if (shouldSpeak && presentation.autoTts && !presentation.paused) {
       speakPresentationCurrentSide();
     }
 
@@ -7879,6 +7891,7 @@
     dom['flashcard'].addEventListener('click', function (e) {
       if (justSwiped) return;
       if (e.target.closest('button')) return;
+      if (e.target.closest('.is-gloss-toggleable, .is-gloss-mask')) return;
       // 사용자가 텍스트를 드래그 선택 중이면 뒤집지 않음
       const sel = window.getSelection ? window.getSelection().toString() : '';
       if (sel && sel.length > 0) return;
@@ -8523,6 +8536,7 @@
     dom['pres-card'].addEventListener('click', function (e) {
       if (presJustSwiped) return;
       if (e.target.closest('button')) return;
+      if (e.target.closest('.is-gloss-toggleable, .is-gloss-mask')) return;
       const sel = window.getSelection ? window.getSelection().toString() : '';
       if (sel && sel.length > 0) return;
       if (presentation.autoAdvance) {
@@ -8538,6 +8552,7 @@
 
     dom['pres-card'].addEventListener('touchstart', function (e) {
       if (!presentation.active || e.touches.length !== 1) return;
+      if (e.target.closest('.is-gloss-toggleable, .is-gloss-mask')) return;
       presTouchStartX = e.touches[0].clientX;
       presTouchStartY = e.touches[0].clientY;
       presTrackingSwipe = true;
@@ -8818,6 +8833,7 @@
     dom['flashcard'].addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1) return;
       if (e.target.closest('button')) return;
+      if (e.target.closest('.is-gloss-toggleable, .is-gloss-mask')) return;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
       trackingSwipe = true;
