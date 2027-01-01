@@ -209,6 +209,7 @@
               <button id="btn-mode-cloze" class="quiz-mode-btn" type="button" title="3면 예문 빈칸을 동일 품사·굴절형 4지 선다로 맞추기">빈칸 쓰기</button>
             </div>
             <button id="btn-mode-match" class="tool-btn quiz-match-btn" type="button" title="시간 단축 카드 짝 맞추기 게임">짝 맞추기</button>
+            <button id="btn-match-hall-of-fame" class="tool-btn hall-of-fame-btn" type="button" title="짝 맞추기 상위 5위 Hall of Fame 보기">🏆 Hall of Fame</button>
             <div class="quiz-combo">
               <select id="quiz-count-test" class="quiz-count-select" aria-label="테스트 문항 수">
                 <option value="5">5</option>
@@ -220,7 +221,6 @@
               </select>
               <button id="btn-mode-test" class="quiz-mode-btn quiz-mode-btn-accent" type="button" title="뜻 고르기와 빈칸 쓰기 혼합 테스트 (오답 자동 북마크)">테스트</button>
             </div>
-            <button id="btn-test-hall-of-fame" class="tool-btn hall-of-fame-btn" type="button" title="테스트 상위 5위 Hall of Fame 보기">🏆 Hall of Fame</button>
             <div id="activity-toolbar-actions" class="activity-toolbar-actions hidden">
               <button id="btn-activity-exit" class="btn btn-secondary activity-exit-btn" type="button" title="카드 학습으로 돌아가기 (Esc)">← 카드 학습으로</button>
               <button id="btn-match-restart" class="btn btn-secondary activity-restart-btn hidden" type="button" title="짝 맞추기 다시 시작 (R)">↺ 다시 시작</button>
@@ -428,14 +428,6 @@
               </div>
             </div>
             <div id="quiz-res-breakdown" class="quiz-res-breakdown hidden"></div>
-            <div id="test-hof-save-box" class="test-hof-save-box hidden">
-              <div id="test-hof-rank-banner" class="test-hof-rank-banner"></div>
-              <div class="test-hof-name-row">
-                <input id="test-hof-player-name" class="input test-hof-name-input" type="text" maxlength="40" autocomplete="name" placeholder="기록할 이름 입력 (예: 홍길동)" aria-label="Hall of Fame 기록 이름">
-                <button id="btn-test-hof-save-name" class="btn btn-primary btn-sm" type="button">이름 저장</button>
-                <button id="btn-quiz-open-hof" class="btn btn-secondary btn-sm" type="button">🏆 Hall of Fame</button>
-              </div>
-            </div>
             <div id="quiz-wrong-list" class="quiz-wrong-list hidden"></div>
             <div class="completion-actions">
               <button id="btn-quiz-retry-wrong" class="btn btn-primary btn-lg hidden" type="button">틀린 문제만 다시 풀기</button>
@@ -1425,27 +1417,37 @@
     </div>
   </div>
 
-  <!-- 모달: 테스트 Hall of Fame (상위 5위) -->
-  <div id="test-hof-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="test-hof-modal-title">
-    <div class="modal-backdrop" data-close-modal="test-hof-modal"></div>
-    <div class="modal-panel modal-lg test-hof-modal-panel">
+  <!-- 모달: 짝 맞추기 Hall of Fame (상위 5위) -->
+  <div id="match-hof-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="match-hof-modal-title">
+    <div class="modal-backdrop" data-close-modal="match-hof-modal"></div>
+    <div class="modal-panel modal-lg match-hof-modal-panel">
       <div class="modal-header">
-        <h2 id="test-hof-modal-title">🏆 테스트 Hall of Fame (TOP 5)</h2>
-        <button class="icon-btn" type="button" data-close-modal="test-hof-modal" aria-label="닫기">✕</button>
+        <h2 id="match-hof-modal-title">🏆 짝 맞추기 Hall of Fame (TOP 5)</h2>
+        <button class="icon-btn" type="button" data-close-modal="match-hof-modal" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
-        <div class="test-hof-toolbar">
-          <span id="test-hof-summary" class="test-hof-summary">정답률 · 문항 수 · 풀이 속도 기준 상위 5위</span>
-          <select id="test-hof-scope-filter" class="input input-sm test-hof-scope-select" aria-label="순위 범위 선택">
-            <option value="all">전체 덱 통합 TOP 5</option>
-            <option value="deck">현재 덱 TOP 5</option>
-          </select>
+        <div class="match-hof-toolbar">
+          <span id="match-hof-summary" class="match-hof-summary">짝 맞추기 상위 5위 기록</span>
+          <div class="match-hof-filters">
+            <select id="match-hof-pairs-filter" class="input input-sm match-hof-filter-select" aria-label="목표 쌍 필터">
+              <option value="all">전체 쌍 (쌍당 속도)</option>
+              <option value="5">5쌍</option>
+              <option value="10">10쌍</option>
+              <option value="15">15쌍</option>
+              <option value="20">20쌍</option>
+              <option value="30">30쌍</option>
+            </select>
+            <select id="match-hof-scope-filter" class="input input-sm match-hof-filter-select" aria-label="순위 범위 선택">
+              <option value="all">전체 덱 통합</option>
+              <option value="deck">현재 덱만</option>
+            </select>
+          </div>
         </div>
-        <div id="test-hof-list" class="test-hof-list"></div>
+        <div id="match-hof-list" class="match-hof-list"></div>
       </div>
       <div class="modal-footer match-history-modal-footer">
-        <button id="btn-test-hof-clear" class="btn btn-danger btn-sm" type="button">기록 전체 삭제</button>
-        <button class="btn btn-primary" type="button" data-close-modal="test-hof-modal">닫기</button>
+        <button id="btn-match-hof-open-history" class="btn btn-secondary btn-sm" type="button">📊 전체 기록 보기</button>
+        <button class="btn btn-primary" type="button" data-close-modal="match-hof-modal">닫기</button>
       </div>
     </div>
   </div>

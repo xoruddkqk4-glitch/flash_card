@@ -731,6 +731,7 @@
   function compareByAvgSpeed(a, b) {
     if (a.avgMsPerPair !== b.avgMsPerPair) return a.avgMsPerPair - b.avgMsPerPair;
     if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+    if (a.mistakes !== b.mistakes) return a.mistakes - b.mistakes;
     return a.playedAt - b.playedAt;
   }
 
@@ -745,6 +746,25 @@
       return filtered.slice().sort(compareByTime)[0];
     }
     return list.slice().sort(compareByAvgSpeed)[0];
+  }
+
+  function getTopMatchRecords(state, limit, options) {
+    const list = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    const opts = options && typeof options === 'object' ? options : {};
+    const filterDeckId = typeof opts.deckId === 'string' ? opts.deckId.trim() : '';
+    const p = Number(opts.pairs);
+    const filterPairs = Number.isFinite(p) && p > 0 ? Math.floor(p) : 0;
+
+    const filtered = list.filter(function (r) {
+      if (!r) return false;
+      if (filterDeckId && r.deckId !== filterDeckId) return false;
+      if (filterPairs > 0 && r.pairs !== filterPairs) return false;
+      return true;
+    });
+
+    filtered.sort(filterPairs > 0 ? compareByTime : compareByAvgSpeed);
+    const max = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Math.floor(Number(limit)) : 5;
+    return filtered.slice(0, max);
   }
 
   function evaluateMatchRank(state, pairs, timeMs, mistakes, playedAt) {
@@ -2160,6 +2180,7 @@
     sanitizeMatchHistoryEntry: sanitizeMatchHistoryEntry,
     sanitizeMatchHistory: sanitizeMatchHistory,
     getGlobalBestMatchRecord: getGlobalBestMatchRecord,
+    getTopMatchRecords: getTopMatchRecords,
     evaluateMatchRank: evaluateMatchRank,
     addMatchHistoryRecord: addMatchHistoryRecord,
     deleteMatchHistoryRecord: deleteMatchHistoryRecord,

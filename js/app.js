@@ -56,7 +56,6 @@
   let studySetCustomActive = false;
   let activeActivity = 'cards'; // 'cards' | 'meaning' | 'cloze' | 'test' | 'match'
   let quizSession = null;
-  let lastSavedTestRecordId = null;
   let quizAutoAdvanceTimer = null;
   let quizAutoAdvanceToken = 0;
   const matchGame = {
@@ -113,7 +112,7 @@
   const MODAL_IDS = [
     'import-modal', 'card-modal', 'deck-rename-modal', 'folder-modal', 'transfer-modal',
     'tts-modal', 'pass-criteria-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal',
-    'print-modal', 'match-history-modal', 'test-hof-modal'
+    'print-modal', 'match-history-modal', 'match-hof-modal'
   ];
 
   const dom = {};
@@ -223,9 +222,8 @@
       'btn-match-play-again', 'btn-match-done-exit',
       'match-history-modal', 'match-history-summary', 'match-history-filter-pairs',
       'match-history-sort', 'match-history-search', 'match-history-table-wrap', 'btn-match-history-clear',
-      'btn-test-hall-of-fame', 'test-hof-save-box', 'test-hof-rank-banner', 'test-hof-player-name',
-      'btn-test-hof-save-name', 'btn-quiz-open-hof',
-      'test-hof-modal', 'test-hof-summary', 'test-hof-scope-filter', 'test-hof-list', 'btn-test-hof-clear',
+      'btn-match-hall-of-fame', 'match-hof-modal', 'match-hof-summary', 'match-hof-pairs-filter',
+      'match-hof-scope-filter', 'match-hof-list', 'btn-match-hof-open-history',
       'toast', 'toast-message', 'btn-toast-undo', 'pass-light-popover'
     ];
     ids.forEach(function (id) {
@@ -3054,7 +3052,6 @@
       }
     }
 
-    lastSavedTestRecordId = null;
     quizSession = {
       mode: mode,
       questions: questions,
@@ -3395,46 +3392,6 @@
         dom['quiz-res-breakdown'].classList.remove('hidden');
       } else {
         dom['quiz-res-breakdown'].classList.add('hidden');
-      }
-    }
-
-    if (dom['test-hof-save-box']) {
-      if (quizSession.mode === 'test' && total > 0) {
-        const defaultPlayer = (state.settings && state.settings.quiz && state.settings.quiz.lastPlayerName)
-          ? state.settings.quiz.lastPlayerName
-          : '익명';
-        const saved = Storage.addTestHistoryRecord(state, {
-          playerName: defaultPlayer,
-          deckId: deck ? deck.id : '',
-          deckName: deck ? deck.name : '',
-          setLabel: buildCurrentMatchSetLabel(deck, false),
-          scopeKey: quizSession.scopeKey,
-          correct: correct,
-          total: total,
-          accuracy: accuracy,
-          timeMs: elapsedMs,
-          playedAt: quizSession.finishedAt
-        });
-        if (saved) {
-          lastSavedTestRecordId = saved.entry.id;
-          persistState();
-          if (dom['test-hof-rank-banner']) {
-            dom['test-hof-rank-banner'].classList.toggle('is-top5', saved.isTop5);
-            dom['test-hof-rank-banner'].textContent = saved.isTop5
-              ? ('🏆 Hall of Fame ' + saved.rank + '위 달성! (' + accuracy + '% · ' + correct + '/' + total + ' · ' + formatDurationSec(elapsedMs) + ')')
-              : ('테스트 기록 저장됨 (전체 ' + saved.rank + '위 / ' + saved.totalCount + '건)');
-          }
-          if (dom['test-hof-player-name']) {
-            dom['test-hof-player-name'].value = saved.entry.playerName === '익명' ? '' : saved.entry.playerName;
-          }
-          dom['test-hof-save-box'].classList.remove('hidden');
-        } else {
-          lastSavedTestRecordId = null;
-          dom['test-hof-save-box'].classList.add('hidden');
-        }
-      } else {
-        lastSavedTestRecordId = null;
-        dom['test-hof-save-box'].classList.add('hidden');
       }
     }
 
@@ -4225,29 +4182,43 @@
     wrapEl.appendChild(table);
   }
 
-  function saveTestHofPlayerName() {
-    if (!lastSavedTestRecordId) return;
-    const input = dom['test-hof-player-name'];
-    const name = input ? input.value.trim() : '';
-    if (!name) {
-      showToast('이름을 입력해 주세요.');
-      if (input) input.focus();
-      return;
-    }
-    const updated = Storage.updateTestHistoryPlayerName(state, lastSavedTestRecordId, name);
-    if (!updated) return;
-    persistState();
-    showToast('"' + updated.playerName + '" 이름으로 Hall of Fame 기록을 저장했습니다.');
+  function populateMatchHofPairsFilter(selectedValue) {
+    const sel = dom['match-hof-pairs-filter'];
+    if (!sel) return;
+    const base = [5, 10, 15, 20, 30];
+    const set = new Set(base);
+    const list = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    list.forEach(function (r) {
+      if (r && r.pairs > 0) set.add(r.pairs);
+    });
+    const sorted = Array.from(set).sort(function (a, b) { return a - b; });
+    sel.innerHTML = '';
+
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = '전체 쌍 (쌍당 속도)';
+    sel.appendChild(allOpt);
+
+    sorted.forEach(function (p) {
+      const opt = document.createElement('option');
+      opt.value = String(p);
+      opt.textContent = p + '쌍';
+      sel.appendChild(opt);
+    });
+
+    sel.value = selectedValue != null && sel.querySelector('option[value="' + selectedValue + '"]')
+      ? String(selectedValue)
+      : 'all';
   }
 
-  function renderTestHofModal() {
-    const listEl = dom['test-hof-list'];
-    const summaryEl = dom['test-hof-summary'];
-    const scopeEl = dom['test-hof-scope-filter'];
-    const clearBtn = dom['btn-test-hof-clear'];
+  function renderMatchHofModal() {
+    const listEl = dom['match-hof-list'];
+    const summaryEl = dom['match-hof-summary'];
+    const pairsEl = dom['match-hof-pairs-filter'];
+    const scopeEl = dom['match-hof-scope-filter'];
     if (!listEl) return;
 
-    const all = Array.isArray(state && state.testHistory) ? state.testHistory : [];
+    const all = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
     const activeDeck = Storage.getActiveDeck(state);
     if (scopeEl) {
       const deckOpt = scopeEl.querySelector('option[value="deck"]');
@@ -4258,74 +4229,98 @@
     }
     const scope = scopeEl ? scopeEl.value : 'all';
     const filterDeckId = scope === 'deck' && activeDeck ? activeDeck.id : '';
-    const top5 = Storage.getTopTestRecords(state, 5, filterDeckId);
+    const pairsVal = pairsEl ? pairsEl.value : 'all';
+    const filterPairs = pairsVal !== 'all' ? Number(pairsVal) : 0;
+
+    const totalFilteredCount = all.filter(function (r) {
+      if (!r) return false;
+      if (filterDeckId && r.deckId !== filterDeckId) return false;
+      if (filterPairs > 0 && r.pairs !== filterPairs) return false;
+      return true;
+    }).length;
+    const top5 = Storage.getTopMatchRecords(state, 5, {
+      pairs: filterPairs,
+      deckId: filterDeckId
+    });
 
     if (summaryEl) {
-      const totalScopeCount = filterDeckId
-        ? all.filter(function (r) { return r && r.deckId === filterDeckId; }).length
-        : all.length;
       const scopeLabel = filterDeckId && activeDeck ? ('"' + activeDeck.name + '" ') : '전체 통합 ';
-      summaryEl.textContent = scopeLabel + '총 ' + totalScopeCount + '건 중 상위 5위 (정답률 → 문항 수 → 풀이 속도순)';
-    }
-    if (clearBtn) {
-      clearBtn.disabled = all.length === 0;
+      summaryEl.textContent = filterPairs > 0
+        ? scopeLabel + filterPairs + '쌍 · 총 ' + totalFilteredCount + '건 중 상위 5위 (빠른 시간순)'
+        : scopeLabel + '총 ' + totalFilteredCount + '건 중 상위 5위 (쌍당 속도순)';
     }
 
     listEl.innerHTML = '';
     if (top5.length === 0) {
       const empty = document.createElement('div');
-      empty.className = 'test-hof-empty';
-      empty.textContent = '아직 저장된 테스트 기록이 없습니다. 테스트를 완료하면 이곳에 상위 5위가 표시됩니다.';
+      empty.className = 'match-hof-empty';
+      empty.textContent = all.length === 0
+        ? '아직 저장된 짝 맞추기 기록이 없습니다. 짝 맞추기에서 상위 5위 안에 들면 이름을 입력해 기록을 남길 수 있습니다.'
+        : '선택한 조건에 맞는 짝 맞추기 기록이 없습니다.';
       listEl.appendChild(empty);
       return;
     }
 
+    const currentSavedId = matchGame.pendingRecord && matchGame.pendingRecord.saved
+      ? matchGame.pendingRecord.savedEntryId
+      : null;
+
     top5.forEach(function (r, idx) {
       const rank = idx + 1;
       const row = document.createElement('div');
-      row.className = 'test-hof-row'
+      row.className = 'match-hof-row'
         + (rank <= 3 ? ' is-rank-' + rank : '')
-        + (lastSavedTestRecordId && r.id === lastSavedTestRecordId ? ' is-current-record' : '');
+        + (currentSavedId && r.id === currentSavedId ? ' is-current-record' : '');
 
       const rankEl = document.createElement('div');
-      rankEl.className = 'test-hof-rank tabular-nums';
+      rankEl.className = 'match-hof-rank tabular-nums';
       rankEl.textContent = rank <= 3 ? formatRankLabel(rank) : (rank + '위');
 
       const mainEl = document.createElement('div');
-      mainEl.className = 'test-hof-main';
+      mainEl.className = 'match-hof-main';
       const playerEl = document.createElement('div');
-      playerEl.className = 'test-hof-player';
+      playerEl.className = 'match-hof-player';
       playerEl.textContent = r.playerName;
       playerEl.title = r.playerName;
       const metaEl = document.createElement('div');
-      metaEl.className = 'test-hof-meta tabular-nums';
+      metaEl.className = 'match-hof-meta tabular-nums';
       metaEl.textContent = r.setLabel + ' · ' + formatDateTimeShort(r.playedAt);
       metaEl.title = metaEl.textContent;
       mainEl.appendChild(playerEl);
       mainEl.appendChild(metaEl);
 
       const metricsEl = document.createElement('div');
-      metricsEl.className = 'test-hof-metrics tabular-nums';
-      const accEl = document.createElement('div');
-      accEl.className = 'test-hof-accuracy';
-      accEl.textContent = r.accuracy + '%';
+      metricsEl.className = 'match-hof-metrics tabular-nums';
+      const primaryEl = document.createElement('div');
+      primaryEl.className = 'match-hof-primary';
+      primaryEl.textContent = filterPairs > 0
+        ? formatDurationSec(r.timeMs)
+        : formatPerPairSec(r.avgMsPerPair);
       const subEl = document.createElement('div');
-      subEl.className = 'test-hof-submetric';
-      subEl.textContent = r.correct + '/' + r.total + ' · ' + formatDurationSec(r.timeMs);
-      metricsEl.appendChild(accEl);
+      subEl.className = 'match-hof-submetric';
+      const mistakesPart = r.mistakes > 0 ? (' · 실수 ' + r.mistakes + '회') : '';
+      subEl.textContent = filterPairs > 0
+        ? r.pairs + '쌍 · ' + formatPerPairSec(r.avgMsPerPair) + mistakesPart
+        : formatDurationSec(r.timeMs) + ' · ' + r.pairs + '쌍' + mistakesPart;
+      metricsEl.appendChild(primaryEl);
       metricsEl.appendChild(subEl);
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
-      delBtn.className = 'test-hof-del-btn';
+      delBtn.className = 'match-hof-del-btn';
       delBtn.title = '기록 삭제';
-      delBtn.setAttribute('aria-label', r.playerName + ' 테스트 기록 삭제');
+      delBtn.setAttribute('aria-label', r.playerName + ' 짝 맞추기 기록 삭제');
       delBtn.textContent = '×';
       delBtn.addEventListener('click', function () {
-        if (Storage.deleteTestHistoryRecord(state, r.id)) {
-          if (lastSavedTestRecordId === r.id) lastSavedTestRecordId = null;
+        if (Storage.deleteMatchHistoryRecord(state, r.id)) {
           persistState();
-          renderTestHofModal();
+          populateMatchHofPairsFilter(pairsVal);
+          renderMatchHofModal();
+          updateMatchBestAndHistoryBadge(matchGame.goalPairs);
+          if (matchGame.finished) {
+            const curId = matchGame.pendingRecord && matchGame.pendingRecord.saved ? matchGame.pendingRecord.savedEntryId : null;
+            renderMatchResultLeaderboard(matchGame.goalPairs, curId);
+          }
           showToast('기록을 삭제했습니다.');
         }
       });
@@ -4338,12 +4333,17 @@
     });
   }
 
-  function openTestHofModal() {
-    if (dom['test-hof-scope-filter']) {
-      dom['test-hof-scope-filter'].value = 'all';
+  function openMatchHofModal() {
+    if (dom['match-hof-scope-filter']) {
+      dom['match-hof-scope-filter'].value = 'all';
     }
-    renderTestHofModal();
-    openModal('test-hof-modal');
+    const all = Array.isArray(state && state.matchHistory) ? state.matchHistory : [];
+    const targetNum = matchGame.active ? Number(matchGame.goalPairs) : 0;
+    const hasMatch = Number.isFinite(targetNum) && targetNum > 0 && all.some(function (r) { return r && r.pairs === targetNum; });
+    const initialPairs = hasMatch ? String(targetNum) : 'all';
+    populateMatchHofPairsFilter(initialPairs);
+    renderMatchHofModal();
+    openModal('match-hof-modal');
   }
 
   function openMatchHistoryModal(initialPairsFilter) {
@@ -6815,40 +6815,20 @@
     dom['btn-sync'].addEventListener('click', function () {
       openSyncModal('cloud');
     });
-    if (dom['btn-test-hall-of-fame']) {
-      dom['btn-test-hall-of-fame'].addEventListener('click', openTestHofModal);
+    if (dom['btn-match-hall-of-fame']) {
+      dom['btn-match-hall-of-fame'].addEventListener('click', openMatchHofModal);
     }
-    if (dom['btn-quiz-open-hof']) {
-      dom['btn-quiz-open-hof'].addEventListener('click', openTestHofModal);
+    if (dom['match-hof-pairs-filter']) {
+      dom['match-hof-pairs-filter'].addEventListener('change', renderMatchHofModal);
     }
-    if (dom['btn-test-hof-save-name']) {
-      dom['btn-test-hof-save-name'].addEventListener('click', saveTestHofPlayerName);
+    if (dom['match-hof-scope-filter']) {
+      dom['match-hof-scope-filter'].addEventListener('change', renderMatchHofModal);
     }
-    if (dom['test-hof-player-name']) {
-      dom['test-hof-player-name'].addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.code === 'NumpadEnter') {
-          e.preventDefault();
-          saveTestHofPlayerName();
-        }
-      });
-    }
-    if (dom['test-hof-scope-filter']) {
-      dom['test-hof-scope-filter'].addEventListener('change', renderTestHofModal);
-    }
-    if (dom['btn-test-hof-clear']) {
-      dom['btn-test-hof-clear'].addEventListener('click', function () {
-        openConfirmModal({
-          title: '테스트 Hall of Fame 전체 삭제',
-          message: '모든 테스트 기록이 삭제되며 복구할 수 없습니다.',
-          confirmText: '전체 삭제',
-          onConfirm: function () {
-            Storage.clearTestHistory(state);
-            lastSavedTestRecordId = null;
-            persistState();
-            renderTestHofModal();
-            showToast('테스트 Hall of Fame 기록을 초기화했습니다.');
-          }
-        });
+    if (dom['btn-match-hof-open-history']) {
+      dom['btn-match-hof-open-history'].addEventListener('click', function () {
+        const p = dom['match-hof-pairs-filter'] ? dom['match-hof-pairs-filter'].value : 'all';
+        closeModal('match-hof-modal');
+        openMatchHistoryModal(p);
       });
     }
     dom['btn-print'].addEventListener('click', openPrintModal);
