@@ -4313,6 +4313,47 @@ kbd {
   border-bottom: 2.5px solid var(--cloze-blank-border);
 }
 
+.cloze-slot.is-gloss-mask {
+  margin: 0;
+}
+
+.cloze-slot-base.gloss-mask-base {
+  min-width: 2.2em;
+  padding: 0 0.28em;
+  font-weight: 600;
+  line-height: 1.42;
+  border-bottom: 1.5px solid transparent;
+}
+
+.cloze-slot-overlay.gloss-mask-hidden {
+  padding: 0 0.28em;
+  border-radius: 0.26em;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px dashed var(--border-strong, var(--border-color));
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.42;
+  cursor: pointer;
+}
+
+.chunk-pair:hover .cloze-slot-overlay.gloss-mask-hidden {
+  background: var(--accent-front-soft);
+  border-color: var(--accent-front);
+  color: var(--accent-front);
+}
+
+.cloze-slot-overlay.gloss-mask-revealed {
+  padding: 0 0.28em;
+  border-radius: 0.26em;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 1.42;
+}
+
 @keyframes clozeRevealPop {
   from {
     opacity: 0.45;

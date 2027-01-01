@@ -1051,6 +1051,7 @@
       index: 0,
       faceIndex: 0,
       clozeRevealed: false,
+      glossRevealed: false,
       isFlipped: false,
       reverseMode: false,
       filterMode: 'all',
@@ -1196,6 +1197,7 @@
         index: index,
         faceIndex: faceIndex,
         clozeRevealed: Boolean(rawSession.clozeRevealed),
+        glossRevealed: Boolean(rawSession.glossRevealed),
         isFlipped: faceIndex > 0,
         reverseMode: Boolean(rawSession.reverseMode),
         filterMode: filterMode,
@@ -1427,6 +1429,7 @@
       deck.session.index = 0;
       deck.session.faceIndex = 0;
       deck.session.clozeRevealed = false;
+      deck.session.glossRevealed = false;
       deck.session.isFlipped = false;
       deck.session.isCompleted = false;
       return;
@@ -1444,6 +1447,7 @@
       deck.session.index = 0;
       deck.session.faceIndex = 0;
       deck.session.clozeRevealed = false;
+      deck.session.glossRevealed = false;
       deck.session.isFlipped = false;
       deck.session.isCompleted = false;
     }
@@ -1538,6 +1542,7 @@
     if (deck.session) {
       deck.session.faceIndex = 0;
       deck.session.clozeRevealed = false;
+      deck.session.glossRevealed = false;
       deck.session.isFlipped = false;
     }
     deck.updatedAt = Date.now();
@@ -1853,6 +1858,7 @@
       deck.session.index = 0;
       deck.session.faceIndex = 0;
       deck.session.clozeRevealed = false;
+      deck.session.glossRevealed = false;
       deck.session.isFlipped = false;
       deck.session.isCompleted = false;
     } else {
@@ -1938,11 +1944,13 @@
         deck.session.isCompleted = false;
         deck.session.faceIndex = 0;
         deck.session.clozeRevealed = false;
+        deck.session.glossRevealed = false;
         deck.session.isFlipped = false;
       } else if (deck.session.index >= deck.session.order.length) {
         deck.session.index = deck.session.order.length - 1;
         deck.session.faceIndex = 0;
         deck.session.clozeRevealed = false;
+        deck.session.glossRevealed = false;
         deck.session.isFlipped = false;
       } else if (orderIdx < deck.session.index) {
         deck.session.index = Math.max(0, deck.session.index - 1);
@@ -2068,6 +2076,7 @@
         deck.session.isCompleted = false;
         deck.session.faceIndex = 0;
         deck.session.clozeRevealed = false;
+        deck.session.glossRevealed = false;
         deck.session.isFlipped = false;
       } else {
         const shifted = Math.max(0, oldIndex - removedBeforeIndex);
@@ -2075,6 +2084,7 @@
           deck.session.index = nextOrder.length - 1;
           deck.session.faceIndex = 0;
           deck.session.clozeRevealed = false;
+          deck.session.glossRevealed = false;
           deck.session.isFlipped = false;
         } else {
           deck.session.index = shifted;
