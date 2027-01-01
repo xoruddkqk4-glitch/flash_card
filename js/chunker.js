@@ -1107,8 +1107,9 @@
     const stem = (punct ? raw.slice(0, -punct.length) : raw).trim();
     if (!stem) return raw;
 
-    // 이미 한국어 서술어 어미로 끝나는 경우 그대로 유지
-    if (/(?:다|요|니다|세요|시오|라)$/.test(stem)) {
+    // 이미 한국어 서술어 어미로 끝나는 경우 그대로 유지 (단, '필요/중요/소요' 등 한자어 '-요' 명사는 제외)
+    const isSinoKoreanYoNoun = /(?:필요|중요|주요|소요|강요|동요|개요|수요)$/.test(stem);
+    if (!isSinoKoreanYoNoun && /(?:다|니다|세요|시오|[아어해예워여돼봐와가줘져려나군네지꿔써커서쳐켜펴래대게]요|(?:하|해|되|가|오|보|주|아|어)라)$/.test(stem)) {
       return stem + punct;
     }
 
@@ -1121,6 +1122,9 @@
     const doeEnd = isFuture ? '될 것이다' : (isPast ? '되었다' : '된다');
 
     const rules = [
+      { re: /필요$/, rep: isFuture ? '필요할 것이다' : (isPast ? '필요했다' : '필요하다') },
+      { re: /중요$/, rep: isFuture ? '중요할 것이다' : (isPast ? '중요했다' : '중요하다') },
+      { re: /소요$/, rep: isFuture ? '소요될 것이다' : (isPast ? '소요되었다' : '소요된다') },
       { re: /바뀜$/, rep: isFuture ? '바뀔 것이다' : (isPast ? '바뀌었다' : '바뀐다') },
       { re: /열림$/, rep: isFuture ? '열릴 것이다' : (isPast ? '열렸다' : '열린다') },
       { re: /닫힘$/, rep: isFuture ? '닫힐 것이다' : (isPast ? '닫혔다' : '닫힌다') },
@@ -1576,13 +1580,23 @@
     const hasLeadingPronoun = /^(?:i|you|he|she|it|we|they)\b/i.test(q);
     if (isVerb && !hasLeadingPronoun) {
       const firstWord = cleanWord(q.split(/\s+/)[0]);
-      const isPluralBe = firstWord === 'are' || firstWord === 'were';
-      const dummy = isPluralBe ? 'They ' : 'He ';
+      let dummy = 'They ';
+      if (firstWord === 'am') {
+        dummy = 'I ';
+      } else if (
+        firstWord === 'is' ||
+        firstWord === 'was' ||
+        firstWord === 'has' ||
+        firstWord === 'does' ||
+        (/s$/.test(firstWord) && firstWord.length >= 3 && !/^(?:us|is|was|has|does)$/.test(firstWord))
+      ) {
+        dummy = 'He ';
+      }
       const framed = dummy + q.replace(/[.!?]+$/, '') + '.';
       return fetchSingleTranslation(framed, fetchImpl, timeoutMs).then(function (ko) {
         if (ko) {
           const stripped = ko
-            .replace(/^(?:그는|그가|그녀는|그녀가|그들은|그들이|그것은|그것이)\s+/, '')
+            .replace(/^(?:나는|내가|그는|그가|그녀는|그녀가|그들은|그들이|그것은|그것이)\s+/, '')
             .replace(/[.]+$/, '')
             .trim();
           if (stripped) return ensureKoreanVerbPredicate(stripped, q);

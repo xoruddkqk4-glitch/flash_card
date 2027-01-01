@@ -4264,28 +4264,53 @@ kbd {
 }
 
 .cloze-slot {
-  display: inline-grid;
+  display: inline-block;
+  position: relative;
   vertical-align: baseline;
-  align-items: baseline;
-  justify-items: center;
+  margin: 0 0.06em;
+  white-space: nowrap;
 }
 
-.cloze-slot > .cloze-sizer,
-.cloze-slot > .cloze-blank,
-.cloze-slot > .cloze-revealed {
-  grid-area: 1 / 1;
-}
-
-.cloze-slot > .cloze-sizer {
+.cloze-slot-base {
+  display: inline-block;
   visibility: hidden;
   pointer-events: none;
   user-select: none;
-  white-space: nowrap;
-  padding: 0 0.42em;
-  margin: 0 0.08em;
+  min-width: 3.2em;
+  padding: 0 0.32em;
   font-weight: 800;
-  letter-spacing: 0.14em;
   line-height: 1.25;
+  letter-spacing: normal;
+  white-space: nowrap;
+  box-sizing: border-box;
+  border-bottom: 2.5px solid transparent;
+}
+
+.cloze-slot-overlay {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 0.32em;
+  border-radius: 0.26em;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-sizing: border-box;
+  animation: none;
+}
+
+.cloze-slot-overlay.cloze-blank {
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  border-bottom: 2.5px dashed var(--cloze-blank-border);
+}
+
+.cloze-slot-overlay.cloze-revealed {
+  letter-spacing: normal;
+  font-weight: 800;
+  border-bottom: 2.5px solid var(--cloze-blank-border);
 }
 
 @keyframes clozeRevealPop {
@@ -6163,9 +6188,16 @@ kbd {
 }
 
 /* 예문 면 단일 행 강제 (빈칸 유무와 무관하게 영어 1행 / 직독직해 1행 최대 너비 정렬) */
+.card-body.is-example-single-body,
+.pres-card-body.is-example-single-body {
+  overflow: hidden;
+}
+
 .card-text.is-example-single-line {
   width: 100%;
+  min-width: 0;
   display: flex;
+  align-items: center;
   justify-content: center;
   white-space: nowrap;
   overflow-wrap: normal;
@@ -6174,26 +6206,34 @@ kbd {
 
 .card-text.is-example-single-line .example-single-wrap {
   display: inline-block;
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: none;
   white-space: nowrap;
 }
 
 .card-text.is-example-single-line .example-bilingual-block.is-interlinear {
   display: inline-flex;
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   justify-content: center;
-  width: auto;
+  align-items: stretch;
+  width: max-content;
   max-width: none;
   margin: 0;
 }
 
 .card-text.is-example-single-line .chunk-pair {
   flex: 0 0 auto;
+  width: auto;
   max-width: none;
 }
 
 .card-text.is-example-single-line .chunk-en,
 .card-text.is-example-single-line .chunk-ko {
   white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
 }
 
 .chunk-sep {
