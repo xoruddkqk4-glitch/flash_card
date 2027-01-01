@@ -6202,6 +6202,7 @@ kbd {
   white-space: nowrap;
   overflow-wrap: normal;
   word-break: normal;
+  transition: none !important;
 }
 
 .card-text.is-example-single-line .example-single-wrap {
@@ -6422,7 +6423,8 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
   }
 }

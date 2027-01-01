@@ -712,6 +712,7 @@
     const maxPx = Math.round(64 * userScale * boost);
     const refPx = 32;
 
+    textEl.style.transition = 'none';
     textEl.style.fontSize = refPx + 'px';
     const base = measureElementSize(target);
     if (base.w <= 0) {
