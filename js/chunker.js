@@ -581,6 +581,12 @@
         continue;
       }
 
+      // 2b) Contact relative clause (e.g. "the way we understand time.")
+      if (PURE_SUBJECT_PRONOUNS.has(w) && next && (isFiniteVerbCandidate(next, tok, tokens[i + 2]) || isLikelyAdverb(next.clean))) {
+        flush(i, 'CLAUSE');
+        continue;
+      }
+
       // 3) Multi-word prepositions
       let hitMultiPrep = false;
       for (let p = 0; p < MULTI_WORD_PREPS.length; p++) {
@@ -906,6 +912,9 @@
         }
         if (hitTime) break;
         if (isLikelyAdverb(t.clean) && !INTENSIFIERS.has(t.clean) && !(oEnd + 1 < tokens.length && isLikelyAdjectiveOrIntensifier(tokens[oEnd + 1].clean))) {
+          break;
+        }
+        if (oEnd > restStart && PURE_SUBJECT_PRONOUNS.has(t.clean) && oEnd + 1 < tokens.length && (isFiniteVerbCandidate(tokens[oEnd + 1], t, tokens[oEnd + 2]) || isLikelyAdverb(tokens[oEnd + 1].clean))) {
           break;
         }
         oEnd++;
@@ -1263,9 +1272,159 @@
     return { matched: matched, warnings: warnings, totalInput: rawLines.length };
   }
 
+  const SUBJECT_PRONOUN_KO = {
+    i: '나는',
+    you: '너는',
+    he: '그는',
+    she: '그녀는',
+    it: '그것은',
+    we: '우리는',
+    they: '그들은',
+    everyone: '모두는',
+    everybody: '모두는',
+    someone: '누군가는',
+    somebody: '누군가는',
+    anyone: '누구든',
+    anybody: '누구든',
+    nobody: '아무도',
+    nothing: '아무것도',
+    everything: '모든 것은',
+    something: '무언가는',
+    there: '거기에'
+  };
+
+  function chunksMatchSentence(chunks, sentence) {
+    if (!Array.isArray(chunks) || chunks.length === 0) return false;
+    const joined = chunks
+      .map(function (c) { return c && c.en ? String(c.en).replace(/\s+/g, ' ').trim() : ''; })
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    const target = String(sentence || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return Boolean(joined) && joined === target;
+  }
+
+  function extractFirstKoreanMeaning(rawMeaning) {
+    if (typeof rawMeaning !== 'string') return '';
+    const cleaned = rawMeaning
+      .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
+      .split(/[,;/\n]+/)[0];
+    return cleaned ? cleaned.replace(/\s+/g, ' ').trim() : '';
+  }
+
+  function fetchWithTimeout(fetchImpl, url, timeoutMs) {
+    const ms = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Number(timeoutMs) : 6000;
+    if (typeof AbortController === 'function') {
+      const ctrl = new AbortController();
+      const timer = setTimeout(function () { ctrl.abort(); }, ms);
+      return fetchImpl(url, { signal: ctrl.signal }).finally(function () {
+        clearTimeout(timer);
+      });
+    }
+    return fetchImpl(url);
+  }
+
+  function translateSingleChunkText(text, fetchImpl, timeoutMs) {
+    const q = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!q) return Promise.resolve('');
+    const googleUrl = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=' + encodeURIComponent(q);
+    return fetchWithTimeout(fetchImpl, googleUrl, timeoutMs)
+      .then(function (res) {
+        if (!res || !res.ok) throw new Error('google_http_error');
+        return res.json();
+      })
+      .then(function (data) {
+        if (Array.isArray(data) && Array.isArray(data[0])) {
+          const joined = data[0].map(function (seg) {
+            return Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '';
+          }).join('').replace(/\s+/g, ' ').trim();
+          if (joined) return joined;
+        }
+        throw new Error('google_empty');
+      })
+      .catch(function () {
+        const mmUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(q) + '&langpair=en|ko';
+        return fetchWithTimeout(fetchImpl, mmUrl, timeoutMs)
+          .then(function (res) {
+            if (!res || !res.ok) throw new Error('mm_http_error');
+            return res.json();
+          })
+          .then(function (data) {
+            const txt = data && data.responseData && typeof data.responseData.translatedText === 'string'
+              ? data.responseData.translatedText.replace(/\s+/g, ' ').trim()
+              : '';
+            if (txt && txt.toLowerCase() !== q.toLowerCase()) {
+              return txt;
+            }
+            return '';
+          })
+          .catch(function () {
+            return '';
+          });
+      });
+  }
+
+  /**
+   * 영어 청크 배열의 각 청크를 독립적으로 한국어 직독직해로 자동 번역합니다.
+   * - 주절 S 대명사·표제어 단일 청크는 즉시 내장 매핑/의미 사용
+   * - 나머지 청크는 영어 어순 보존을 위해 병렬로 개별 번역
+   */
+  function translateChunksAuto(chunks, options) {
+    if (!Array.isArray(chunks) || chunks.length === 0) {
+      return Promise.resolve({ ok: false, chunks: [], translatedCount: 0 });
+    }
+    const opts = options && typeof options === 'object' ? options : {};
+    const fetchImpl = typeof opts.fetchImpl === 'function'
+      ? opts.fetchImpl
+      : (typeof fetch === 'function' ? fetch : null);
+    const timeoutMs = opts.timeoutMs || 6000;
+    const headwordClean = cleanWord(String(opts.sourceWord || '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').split(/[\/,;]+/)[0]);
+    const firstMeaning = extractFirstKoreanMeaning(opts.sourceMeaning || '');
+
+    const tasks = chunks.map(function (chunk) {
+      const en = String((chunk && chunk.en) || '').replace(/\s+/g, ' ').trim();
+      const role = typeof (chunk && chunk.role) === 'string' && chunk.role.trim() ? chunk.role.trim() : 'M';
+      const existingKo = String((chunk && chunk.ko) || '').replace(/\s+/g, ' ').trim();
+      if (existingKo && existingKo !== '…' && existingKo !== '—') {
+        return Promise.resolve({ en: en, ko: existingKo, role: role, translated: true });
+      }
+      if (!en) {
+        return Promise.resolve({ en: en, ko: '', role: role, translated: false });
+      }
+      const lower = en.toLowerCase().replace(/[.,!?;:"'()]+$/g, '').trim();
+      if ((role === 'S' || role === 'O' || role === 'CLAUSE') && !/\s/.test(lower) && SUBJECT_PRONOUN_KO[lower] && role === 'S') {
+        return Promise.resolve({ en: en, ko: SUBJECT_PRONOUN_KO[lower], role: role, translated: true });
+      }
+      if (headwordClean && !/\s/.test(lower) && lower === headwordClean && firstMeaning) {
+        return Promise.resolve({ en: en, ko: firstMeaning, role: role, translated: true });
+      }
+      if (!fetchImpl) {
+        return Promise.resolve({ en: en, ko: '', role: role, translated: false });
+      }
+      return translateSingleChunkText(en, fetchImpl, timeoutMs).then(function (ko) {
+        return { en: en, ko: ko, role: role, translated: Boolean(ko) };
+      });
+    });
+
+    return Promise.all(tasks).then(function (results) {
+      let translatedCount = 0;
+      const out = results.map(function (r) {
+        if (r.translated && r.ko) translatedCount++;
+        return { en: r.en, ko: r.ko || '', role: r.role };
+      });
+      return {
+        ok: translatedCount > 0,
+        chunks: out,
+        translatedCount: translatedCount
+      };
+    });
+  }
+
   const api = {
     MAX_CHUNKS: MAX_CHUNKS,
     splitEnglishSentence: splitEnglishSentence,
+    chunksMatchSentence: chunksMatchSentence,
+    translateChunksAuto: translateChunksAuto,
     parseSlashChunkPair: parseSlashChunkPair,
     alignClozeToChunks: alignClozeToChunks,
     buildAiBatchPrompt: buildAiBatchPrompt,

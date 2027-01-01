@@ -36,6 +36,10 @@
   let cardModalChunksDraft = [];
   let chunkBatchTargetCards = [];
   let chunkBatchParsed = null;
+  const chunkAutoTranslateInFlight = new Map();
+  const chunkAutoTranslateFailed = new Set();
+  let chunkOfflineToastShown = false;
+  let exampleResizeRaf = 0;
   let renamingDeckId = null;
   let editingFolderId = null;
   let filePickerMode = 'import-modal'; // 'import-modal' | 'quick-new-deck'
@@ -317,6 +321,9 @@
     scaleButtons.forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-font-scale') === state.settings.fontScale);
     });
+    if (typeof refitActiveExampleText === 'function') {
+      refitActiveExampleText();
+    }
 
     if (!TTS.isSupported()) {
       dom['btn-tts-settings'].classList.add('hidden');
@@ -386,9 +393,16 @@
 
   function triggerCardAnimation(kind) {
     const el = dom['flashcard'];
+    if (!el) return;
+    const cls = kind === 'flip' ? 'anim-flip' : 'anim-reveal';
     el.classList.remove('anim-reveal', 'anim-flip');
-    void el.offsetWidth;
-    el.classList.add(kind === 'flip' ? 'anim-flip' : 'anim-reveal');
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () {
+        el.classList.add(cls);
+      });
+    } else {
+      el.classList.add(cls);
+    }
     if (kind !== 'flip' && dom['card-word-counter']) {
       const counter = dom['card-word-counter'];
       counter.classList.remove('anim-word-change');
@@ -426,6 +440,8 @@
     state.settings.sidebarCollapsed = Boolean(collapsed);
     applySidebarCollapsedState();
     persistState({ skipAutoSync: true });
+    refitActiveExampleText();
+    setTimeout(refitActiveExampleText, 260);
     if (moveFocus && typeof window !== 'undefined' && window.innerWidth > 900) {
       if (state.settings.sidebarCollapsed && dom['btn-expand-sidebar']) {
         dom['btn-expand-sidebar'].focus();
@@ -600,16 +616,213 @@
     return Boolean(state && state.settings && state.settings.showChunkGloss !== false);
   }
 
+  function fitExampleSingleLine(bodyEl, textEl) {
+    if (!bodyEl || !textEl) return;
+    if (!textEl.classList.contains('is-example-single-line')) {
+      textEl.style.fontSize = '';
+      return;
+    }
+    textEl.style.fontSize = '';
+    const csBody = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(bodyEl) : null;
+    const padL = csBody ? (parseFloat(csBody.paddingLeft) || 0) : 0;
+    const padR = csBody ? (parseFloat(csBody.paddingRight) || 0) : 0;
+    const availW = bodyEl.clientWidth - padL - padR - 14;
+    if (availW <= 40) return;
+
+    const getContentWidth = function () {
+      const block = textEl.querySelector('.example-bilingual-block');
+      if (block) {
+        return Math.max(block.scrollWidth, block.getBoundingClientRect ? block.getBoundingClientRect().width : 0);
+      }
+      return Math.max(textEl.scrollWidth, textEl.getBoundingClientRect ? textEl.getBoundingClientRect().width : 0);
+    };
+
+    let contentW = getContentWidth();
+    if (contentW <= availW) return;
+
+    const csText = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(textEl) : null;
+    let curPx = csText ? (parseFloat(csText.fontSize) || 24) : 24;
+    const minPx = 10;
+
+    for (let pass = 0; pass < 4; pass++) {
+      if (contentW <= availW || curPx <= minPx) break;
+      const ratio = (availW / contentW) * 0.96;
+      const nextPx = Math.max(minPx, Math.floor(curPx * ratio * 10) / 10);
+      if (nextPx >= curPx) break;
+      curPx = nextPx;
+      textEl.style.fontSize = curPx + 'px';
+      contentW = getContentWidth();
+    }
+
+    if (curPx <= minPx && contentW > availW * 1.04) {
+      textEl.classList.remove('is-example-single-line');
+      textEl.style.fontSize = '';
+    }
+  }
+
+  function refitActiveExampleText() {
+    if (presentation && presentation.active && !presentation.isFinished) {
+      if (dom['pres-card-body'] && dom['pres-card-text'] && dom['pres-card-text'].classList.contains('is-example-single-line')) {
+        fitExampleSingleLine(dom['pres-card-body'], dom['pres-card-text']);
+      }
+      return;
+    }
+    if (currentTab === 'study' && activeActivity === 'cards' && dom['card-body'] && dom['card-text'] && dom['card-text'].classList.contains('is-example-single-line')) {
+      fitExampleSingleLine(dom['card-body'], dom['card-text']);
+    }
+  }
+
   function getCardChunkAlignment(deck, card, actualSideIdx) {
     if (!Chunker || !deck || !card || !isExampleFace(deck, actualSideIdx)) return null;
     if (!Array.isArray(card.exampleChunks) || card.exampleChunks.length === 0) return null;
     const sides = getCardSides(deck, card);
+    const visibleText = sides[actualSideIdx] || '';
+    if (typeof Chunker.chunksMatchSentence === 'function' && !Chunker.chunksMatchSentence(card.exampleChunks, visibleText)) {
+      return null;
+    }
     const cfg = deck.clozeConfig && typeof deck.clozeConfig === 'object' ? deck.clozeConfig : {};
     const sourceText = cfg.enabled ? (sides[cfg.sourceSide] || '') : '';
     const aligned = Chunker.alignClozeToChunks(card.exampleChunks, sourceText, {
       matchInflections: cfg.matchInflections !== false
     });
     return aligned && Array.isArray(aligned.chunks) && aligned.chunks.length > 0 ? aligned : null;
+  }
+
+  function makeChunkCacheKey(deck, card, exampleText) {
+    return (deck ? deck.id : '') + '::' + (card ? card.id : '') + '::' + String(exampleText || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function rerenderIfStillOnCardExample(deckId, cardId, actualSideIdx) {
+    if (presentation && presentation.active && !presentation.isFinished) {
+      const ref = getPresentationDeckAndCard();
+      const step = presentation.steps[presentation.stepIndex];
+      if (ref.deck && ref.card && step && ref.deck.id === deckId && ref.card.id === cardId && step.sideIdx === actualSideIdx) {
+        renderPresentationCardFace(ref.deck, ref.card, step);
+      }
+      return;
+    }
+    if (currentTab === 'study' && activeActivity === 'cards') {
+      const activeDeck = Storage.getActiveDeck(state);
+      const activeCard = getCurrentCard(activeDeck);
+      if (activeDeck && activeCard && activeDeck.id === deckId && activeCard.id === cardId) {
+        const activeSides = getActiveSideIndices(activeDeck, activeCard);
+        const safePos = Math.max(0, Math.min(activeSides.length - 1, Number(activeDeck.session.faceIndex) || 0));
+        if (activeSides[safePos] === actualSideIdx) {
+          renderStudyView(activeDeck);
+        }
+      }
+    }
+  }
+
+  function requestAutoChunkTranslation(deck, card, actualSideIdx, splitChunks, options) {
+    if (!Chunker || typeof Chunker.translateChunksAuto !== 'function' || !deck || !card) return null;
+    const opts = options && typeof options === 'object' ? options : {};
+    const sides = getCardSides(deck, card);
+    const visibleText = sides[actualSideIdx] || '';
+    const key = makeChunkCacheKey(deck, card, visibleText);
+    if (chunkAutoTranslateInFlight.has(key)) {
+      return chunkAutoTranslateInFlight.get(key);
+    }
+    if (chunkAutoTranslateFailed.has(key) && !opts.force) {
+      return null;
+    }
+
+    const promise = Chunker.translateChunksAuto(splitChunks, {
+      sourceWord: sides[0] || '',
+      sourceMeaning: sides[1] || ''
+    }).then(function (res) {
+      chunkAutoTranslateInFlight.delete(key);
+      const targetDeck = state.decks.find(function (d) { return d.id === deck.id; });
+      const targetCard = targetDeck ? Storage.getCardById(targetDeck, card.id) : null;
+      if (!targetDeck || !targetCard) return;
+      const latestSides = getCardSides(targetDeck, targetCard);
+      if (String(latestSides[actualSideIdx] || '').replace(/\s+/g, ' ').trim() !== String(visibleText).replace(/\s+/g, ' ').trim()) {
+        return;
+      }
+      if (res && res.ok && res.translatedCount > 0) {
+        const cleaned = Storage.sanitizeExampleChunks(res.chunks);
+        if (cleaned) {
+          targetCard.exampleChunks = cleaned;
+          targetDeck.updatedAt = Date.now();
+          chunkAutoTranslateFailed.delete(key);
+          persistState();
+          rerenderIfStillOnCardExample(targetDeck.id, targetCard.id, actualSideIdx);
+          return;
+        }
+      }
+      chunkAutoTranslateFailed.add(key);
+      if (!opts.silent && !chunkOfflineToastShown) {
+        chunkOfflineToastShown = true;
+        showToast('오프라인 상태이거나 번역 서버에 연결할 수 없어 직독직해를 자동 생성하지 못했습니다.');
+      }
+      rerenderIfStillOnCardExample(targetDeck.id, targetCard.id, actualSideIdx);
+    }).catch(function () {
+      chunkAutoTranslateInFlight.delete(key);
+      chunkAutoTranslateFailed.add(key);
+      if (!opts.silent && !chunkOfflineToastShown) {
+        chunkOfflineToastShown = true;
+        showToast('오프라인 상태이거나 번역 서버에 연결할 수 없어 직독직해를 자동 생성하지 못했습니다.');
+      }
+      rerenderIfStillOnCardExample(deck.id, card.id, actualSideIdx);
+    });
+
+    chunkAutoTranslateInFlight.set(key, promise);
+    return promise;
+  }
+
+  function getOrPrepareChunkAlignment(deck, card, actualSideIdx, options) {
+    if (!Chunker || !deck || !card || !isExampleFace(deck, actualSideIdx)) return null;
+    const cached = getCardChunkAlignment(deck, card, actualSideIdx);
+    if (cached) {
+      return { alignment: cached, isPending: false, isCached: true };
+    }
+    const opts = options && typeof options === 'object' ? options : {};
+    if (!opts.allowAuto) return null;
+
+    const sides = getCardSides(deck, card);
+    const visibleText = (sides[actualSideIdx] || '').trim();
+    if (!visibleText) return null;
+    const cfg = deck.clozeConfig && typeof deck.clozeConfig === 'object' ? deck.clozeConfig : {};
+    const sourceText = cfg.enabled ? (sides[cfg.sourceSide] || '') : '';
+    const split = Chunker.splitEnglishSentence(visibleText, sourceText);
+    if (!split || split.length === 0) return null;
+
+    const key = makeChunkCacheKey(deck, card, visibleText);
+    const isFailed = chunkAutoTranslateFailed.has(key);
+    const placeholderChunks = split.map(function (c) {
+      return { en: c.en, ko: isFailed ? '—' : '…', role: c.role || 'M' };
+    });
+    if (!isFailed) {
+      requestAutoChunkTranslation(deck, card, actualSideIdx, split, { silent: Boolean(opts.silent) });
+    }
+    const aligned = Chunker.alignClozeToChunks(placeholderChunks, sourceText, {
+      matchInflections: cfg.matchInflections !== false
+    });
+    if (!aligned || !Array.isArray(aligned.chunks) || aligned.chunks.length === 0) return null;
+    return { alignment: aligned, isPending: !isFailed, isCached: false };
+  }
+
+  function prefetchNextCardChunks(deck) {
+    if (!Chunker || !isChunkGlossEnabled() || !deck || !deck.session || !Array.isArray(deck.session.order)) return;
+    if (getDeckSideCount(deck) < 3) return;
+    const nextIdx = deck.session.index + 1;
+    if (nextIdx >= deck.session.order.length) return;
+    const nextCard = Storage.getCardById(deck, deck.session.order[nextIdx]);
+    if (!nextCard) return;
+    const exIdx = getExampleSideIndex(deck);
+    if (exIdx < 0) return;
+    if (getCardChunkAlignment(deck, nextCard, exIdx)) return;
+    const sides = getCardSides(deck, nextCard);
+    const visibleText = (sides[exIdx] || '').trim();
+    if (!visibleText) return;
+    const key = makeChunkCacheKey(deck, nextCard, visibleText);
+    if (chunkAutoTranslateInFlight.has(key) || chunkAutoTranslateFailed.has(key)) return;
+    const cfg = deck.clozeConfig && typeof deck.clozeConfig === 'object' ? deck.clozeConfig : {};
+    const sourceText = cfg.enabled ? (sides[cfg.sourceSide] || '') : '';
+    const split = Chunker.splitEnglishSentence(visibleText, sourceText);
+    if (split && split.length > 0) {
+      requestAutoChunkTranslation(deck, nextCard, exIdx, split, { silent: true });
+    }
   }
 
   function renderExampleBilingualContent(containerEl, alignment, clozeRevealed) {
@@ -657,20 +870,22 @@
       }
 
       const koSpan = document.createElement('span');
-      koSpan.className = 'chunk-ko';
+      const koVal = chunk.ko || '';
+      const isPlaceholderKo = koVal === '…' || koVal === '—';
+      koSpan.className = 'chunk-ko' + (isPlaceholderKo ? ' is-loading' : '');
       koSpan.setAttribute('lang', 'ko');
       if (chunk.hasCloze) {
         const cKo = document.createElement('span');
         if (clozeRevealed) {
           cKo.className = 'cloze-revealed';
-          cKo.textContent = chunk.ko || '';
+          cKo.textContent = koVal;
         } else {
           cKo.className = 'cloze-blank';
           cKo.textContent = '(   )';
         }
         koSpan.appendChild(cKo);
       } else {
-        koSpan.textContent = chunk.ko || '';
+        koSpan.textContent = koVal;
       }
 
       pair.appendChild(enSpan);
@@ -686,14 +901,14 @@
     btn.classList.toggle('hidden', !visible);
     if (!visible) return;
     btn.classList.toggle('active', enabled);
-    btn.classList.toggle('is-empty-data', !hasChunks);
+    btn.classList.toggle('is-empty-data', false);
     btn.setAttribute('aria-checked', String(enabled));
-    if (!hasChunks) {
-      btn.title = enabled
-        ? '직독직해 표시 켜짐 (이 카드에 직독직해 데이터 없음 · 수정에서 추가 가능)'
-        : '직독직해 표시 꺼짐 (이 카드에 직독직해 데이터 없음)';
+    if (enabled) {
+      btn.title = hasChunks
+        ? '예문 직독직해 표시 켜짐 (클릭하여 숨기기)'
+        : '예문 직독직해 표시 켜짐 (자동 생성 중이거나 대기 중 · 클릭하여 숨기기)';
     } else {
-      btn.title = enabled ? '예문 직독직해 표시 켜짐 (클릭하여 숨기기)' : '예문 직독직해 표시 꺼짐 (클릭하여 표시)';
+      btn.title = '예문 직독직해 표시 꺼짐 (클릭하여 표시)';
     }
   }
 
@@ -702,22 +917,32 @@
     const visibleText = sides[step.sideIdx] || '';
     const clozeResult = getClozeForSide(deck, card, step.sideIdx);
     const exampleFace = isExampleFace(deck, step.sideIdx);
-    const chunkAlignment = getCardChunkAlignment(deck, card, step.sideIdx);
-    const showBilingual = Boolean(exampleFace && isChunkGlossEnabled() && chunkAlignment);
+    const glossEnabled = isChunkGlossEnabled();
+    const prep = exampleFace ? getOrPrepareChunkAlignment(deck, card, step.sideIdx, { allowAuto: glossEnabled }) : null;
+    const chunkAlignment = prep ? prep.alignment : null;
+    const showBilingual = Boolean(exampleFace && glossEnabled && chunkAlignment);
 
-    syncChunkGlossButton(dom['btn-pres-chunk-gloss'], exampleFace, isChunkGlossEnabled(), Boolean(chunkAlignment));
+    syncChunkGlossButton(dom['btn-pres-chunk-gloss'], exampleFace, glossEnabled, Boolean(prep && prep.isCached));
 
     const typo = getTextTypography(visibleText);
+    const bodyEl = dom['pres-card-body'];
     const textEl = dom['pres-card-text'];
+    textEl.style.fontSize = '';
     if (showBilingual) {
+      textEl.className = 'card-text pres-card-text is-bilingual-example is-example-single-line ' + typo.tierClass;
       renderExampleBilingualContent(textEl, chunkAlignment, step.clozeRevealed);
-      textEl.className = 'card-text pres-card-text is-bilingual-example ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
-    } else {
+    } else if (exampleFace) {
+      textEl.className = 'card-text pres-card-text is-example-single-line ' + typo.tierClass;
       renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed);
+    } else {
       textEl.className = 'card-text pres-card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
+      renderCardContent(textEl, visibleText, clozeResult, step.clozeRevealed);
     }
-    dom['pres-card-body'].scrollTop = 0;
-    dom['pres-card-body'].classList.toggle('align-top', typo.tierClass === 'tier-xl' || typo.multilineLeft);
+    if (exampleFace) {
+      fitExampleSingleLine(bodyEl, textEl);
+    }
+    bodyEl.scrollTop = 0;
+    bodyEl.classList.toggle('align-top', !exampleFace && (typo.tierClass === 'tier-xl' || typo.multilineLeft));
   }
 
   function toggleChunkGloss(source) {
@@ -2021,24 +2246,36 @@
     dom['btn-card-bookmark'].classList.toggle('bookmarked', card.bookmarked);
 
     const typo = getTextTypography(visibleText);
+    const bodyEl = dom['card-body'];
     const textEl = dom['card-text'];
     const exampleFace = isExampleFace(deck, actualSideIdx);
-    const chunkAlignment = getCardChunkAlignment(deck, card, actualSideIdx);
-    const showBilingual = Boolean(exampleFace && isChunkGlossEnabled() && chunkAlignment);
+    const glossEnabled = isChunkGlossEnabled();
+    const prep = exampleFace ? getOrPrepareChunkAlignment(deck, card, actualSideIdx, { allowAuto: glossEnabled }) : null;
+    const chunkAlignment = prep ? prep.alignment : null;
+    const showBilingual = Boolean(exampleFace && glossEnabled && chunkAlignment);
 
-    syncChunkGlossButton(dom['btn-card-chunk-gloss'], exampleFace, isChunkGlossEnabled(), Boolean(chunkAlignment));
+    syncChunkGlossButton(dom['btn-card-chunk-gloss'], exampleFace, glossEnabled, Boolean(prep && prep.isCached));
 
+    textEl.style.fontSize = '';
     if (showBilingual) {
+      textEl.className = 'card-text is-bilingual-example is-example-single-line ' + typo.tierClass;
       renderExampleBilingualContent(textEl, chunkAlignment, clozeRevealed);
-      textEl.className = 'card-text is-bilingual-example ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
-    } else {
+    } else if (exampleFace) {
+      textEl.className = 'card-text is-example-single-line ' + typo.tierClass;
       renderCardContent(textEl, visibleText, clozeResult, clozeRevealed);
+    } else {
       textEl.className = 'card-text ' + typo.tierClass + (typo.multilineLeft ? ' multiline-left' : '');
+      renderCardContent(textEl, visibleText, clozeResult, clozeRevealed);
+    }
+
+    if (exampleFace) {
+      fitExampleSingleLine(bodyEl, textEl);
+      prefetchNextCardChunks(deck);
     }
 
     // 긴 멀티라인 글은 스크롤 가능하도록 상단 정렬
-    dom['card-body'].scrollTop = 0;
-    dom['card-body'].classList.toggle('align-top', typo.tierClass === 'tier-xl' || typo.multilineLeft);
+    bodyEl.scrollTop = 0;
+    bodyEl.classList.toggle('align-top', !exampleFace && (typo.tierClass === 'tier-xl' || typo.multilineLeft));
 
     const isLastFace = faceIndex >= activeSides.length - 1;
     if (!isMulti) {
@@ -6278,9 +6515,15 @@
   function triggerPresCardAnimation(kind) {
     const el = dom['pres-card'];
     if (!el) return;
+    const cls = kind === 'flip' ? 'anim-flip' : 'anim-reveal';
     el.classList.remove('anim-reveal', 'anim-flip');
-    void el.offsetWidth;
-    el.classList.add(kind === 'flip' ? 'anim-flip' : 'anim-reveal');
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () {
+        el.classList.add(cls);
+      });
+    } else {
+      el.classList.add(cls);
+    }
   }
 
   function getPresentationDeckAndCard() {
@@ -7787,6 +8030,27 @@
         });
         renderCardModalChunkRows(deck);
         updateCardModalClozePreview(deck);
+        const hasMissingKo = cardModalChunksDraft.some(function (c) { return !c.ko; });
+        if (hasMissingKo && typeof Chunker.translateChunksAuto === 'function') {
+          const meaningText = inputs[1] ? inputs[1].value.trim() : '';
+          Chunker.translateChunksAuto(cardModalChunksDraft, {
+            sourceWord: wordText,
+            sourceMeaning: meaningText
+          }).then(function (res) {
+            if (!res || !res.ok) return;
+            if (activeModalId !== 'card-modal') return;
+            if (cardModalChunksDraft.length !== res.chunks.length) return;
+            cardModalChunksDraft = res.chunks.map(function (c, i) {
+              return {
+                en: cardModalChunksDraft[i].en,
+                ko: cardModalChunksDraft[i].ko || c.ko || '',
+                role: cardModalChunksDraft[i].role || c.role || 'M'
+              };
+            });
+            renderCardModalChunkRows(deck);
+            updateCardModalClozePreview(deck);
+          });
+        }
         showToast('영어 예문을 ' + split.length + '개 청크로 분리했습니다.');
       });
     }
@@ -8143,7 +8407,18 @@
     if (dom['deck-list']) {
       dom['deck-list'].addEventListener('scroll', hidePassLightPopover, { passive: true });
     }
-    window.addEventListener('resize', hidePassLightPopover);
+    window.addEventListener('resize', function () {
+      hidePassLightPopover();
+      if (exampleResizeRaf) return;
+      if (typeof requestAnimationFrame === 'function') {
+        exampleResizeRaf = requestAnimationFrame(function () {
+          exampleResizeRaf = 0;
+          refitActiveExampleText();
+        });
+      } else {
+        refitActiveExampleText();
+      }
+    });
     if (dom['pass-light-popover']) {
       dom['pass-light-popover'].addEventListener('pointerenter', function (e) {
         if (e.pointerType === 'mouse' && !passLightPopover.pinned) {
