@@ -4137,7 +4137,7 @@ kbd {
 }
 
 .print-page.is-print-output .print-practice-cell.is-prompt {
-  padding: 0.8mm 1.2mm;
+  padding: 0.6mm 1.2mm;
 }
 
 /* 행 밀도별 기본 글자 크기 폴백 (미리보기 cqw) */
@@ -4153,14 +4153,15 @@ kbd {
 .print-page.is-print-output .print-practice-grid.p-prac-rows-xs { font-size: 7.5pt; }
 
 .print-practice-text {
-  white-space: nowrap;
+  white-space: normal;
   word-break: keep-all;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   text-align: center;
   color: #111111;
   font-weight: 500;
   line-height: 1.15;
   max-width: 100%;
+  max-height: 100%;
   overflow: hidden;
   text-overflow: clip;
 }

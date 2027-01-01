@@ -31,6 +31,10 @@
   const MIN_PRACTICE_ROWS = 1;
   const MAX_PRACTICE_ROWS = 30;
   const DEFAULT_PRACTICE_ROWS = 10;
+  const PRACTICE_MAX_LINES = 2;
+  const PRACTICE_LINE_HEIGHT = 1.15;
+  const PRACTICE_GRID_PRINT_HEIGHT_MM = 175;
+  const PRACTICE_CELL_PADDING_Y_MM = 0.6;
   const PRACTICE_PAGE_PRINT_WIDTH_MM = 277; // A4 landscape 297mm - 20mm margins
   const PRACTICE_CELL_PADDING_X_MM = 1.2;
   const PRACTICE_FIT_SAFETY_MM = 1.1; // extra breathing room for print font hinting
@@ -300,29 +304,144 @@
     return 'sans-serif';
   }
 
+  function tokenizePracticeText(text) {
+    const words = String(text || '').split(' ').filter(Boolean);
+    const tokens = [];
+    for (let i = 0; i < words.length; i++) {
+      const parts = words[i].match(/[^,/\-·;]+[,/\-·;]*|[,/\-·;]+/g) || [words[i]];
+      for (let j = 0; j < parts.length; j++) {
+        tokens.push({
+          text: parts[j],
+          hasLeadingSpace: i > 0 && j === 0
+        });
+      }
+    }
+    return tokens;
+  }
+
+  function countPracticeWrappedLines(tokens, tokenWidths, charWidthsList, spaceWidth, maxLineWidth) {
+    if (tokens.length === 0) return 0;
+    let lines = 1;
+    let currentWidth = 0;
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      const tokW = tokenWidths[i];
+      const sp = (currentWidth > 0 && tok.hasLeadingSpace) ? spaceWidth : 0;
+
+      if (currentWidth + sp + tokW <= maxLineWidth) {
+        currentWidth += sp + tokW;
+        continue;
+      }
+
+      // Current token doesn't fit on the current line
+      if (tokW <= maxLineWidth) {
+        if (currentWidth > 0) {
+          lines++;
+          if (lines > PRACTICE_MAX_LINES) return lines;
+        }
+        currentWidth = tokW;
+        continue;
+      }
+
+      // Single token wider than maxLineWidth: break at character boundaries (overflow-wrap: anywhere)
+      const chars = tok.text;
+      const cWidths = charWidthsList[i];
+      if (currentWidth > 0) {
+        lines++;
+        currentWidth = 0;
+        if (lines > PRACTICE_MAX_LINES) return lines;
+      }
+      for (let c = 0; c < chars.length; c++) {
+        const cw = cWidths[c];
+        if (currentWidth > 0 && currentWidth + cw > maxLineWidth) {
+          lines++;
+          currentWidth = 0;
+          if (lines > PRACTICE_MAX_LINES) return lines;
+        }
+        currentWidth += cw;
+      }
+    }
+
+    return lines;
+  }
+
   function computePracticeFontPt(text, rowsPerPage, blankCols) {
     const singleText = normalizePracticeSingleLineText(text);
-    const basePt = getPracticeBaseFontPt(rowsPerPage);
+    const safeRows = normalizePracticeRows(rowsPerPage);
+    const basePt = getPracticeBaseFontPt(safeRows);
     if (!singleText) return basePt;
 
     const totalCols = 1 + (blankCols || PRACTICE_BLANK_COLS);
     const colWidthMm = PRACTICE_PAGE_PRINT_WIDTH_MM / totalCols;
     const availMm = Math.max(8, colWidthMm - (PRACTICE_CELL_PADDING_X_MM * 2) - PRACTICE_FIT_SAFETY_MM);
+    const availHeightPt = Math.max(
+      2,
+      (PRACTICE_GRID_PRINT_HEIGHT_MM / safeRows) - (PRACTICE_CELL_PADDING_Y_MM * 2)
+    ) * PRACTICE_PT_PER_MM;
     const ctx = getPracticeMeasureContext();
 
+    let availUnit;
+    let measureAtBase;
     if (ctx) {
       const basePx = basePt * (96 / 72);
-      const availPx = availMm * PRACTICE_PX_PER_MM;
+      availUnit = availMm * PRACTICE_PX_PER_MM;
       ctx.font = '500 ' + basePx + 'px ' + getPracticeFontFamily();
-      const measuredPx = ctx.measureText(singleText).width;
-      const rawPt = measuredPx > availPx ? (basePt * (availPx / measuredPx) * 0.96) : basePt;
-      return Math.max(PRACTICE_MIN_FONT_PT, Math.min(basePt, Math.round(rawPt * 100) / 100));
+      measureAtBase = function (str) {
+        return ctx.measureText(str).width;
+      };
+    } else {
+      availUnit = availMm * PRACTICE_PT_PER_MM;
+      measureAtBase = function (str) {
+        return estimateVisualWidthEm(str) * basePt;
+      };
     }
 
-    const availPt = availMm * PRACTICE_PT_PER_MM;
-    const emWidth = estimateVisualWidthEm(singleText);
-    const rawPt = emWidth > 0 ? Math.min(basePt, (availPt / emWidth) * 0.96) : basePt;
-    return Math.max(PRACTICE_MIN_FONT_PT, Math.round(rawPt * 100) / 100);
+    // Fast path: fits cleanly on 1 line at basePt
+    if (measureAtBase(singleText) <= availUnit * 0.96 && basePt * PRACTICE_LINE_HEIGHT <= availHeightPt) {
+      return basePt;
+    }
+
+    const maxTwoLinePt = Math.min(basePt, (availHeightPt / (PRACTICE_MAX_LINES * PRACTICE_LINE_HEIGHT)) * 0.96);
+    if (maxTwoLinePt <= PRACTICE_MIN_FONT_PT) {
+      return PRACTICE_MIN_FONT_PT;
+    }
+
+    const tokens = tokenizePracticeText(singleText);
+    const spaceWidth = measureAtBase(' ');
+    const tokenWidths = new Array(tokens.length);
+    const charWidthsList = new Array(tokens.length);
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i].text;
+      tokenWidths[i] = measureAtBase(t);
+      const cws = new Array(t.length);
+      for (let c = 0; c < t.length; c++) {
+        cws[c] = measureAtBase(t[c]);
+      }
+      charWidthsList[i] = cws;
+    }
+
+    function fitsAtPt(pt) {
+      const scaledMaxW = availUnit * 0.95 * (basePt / pt);
+      return countPracticeWrappedLines(tokens, tokenWidths, charWidthsList, spaceWidth, scaledMaxW) <= PRACTICE_MAX_LINES;
+    }
+
+    if (fitsAtPt(maxTwoLinePt)) {
+      return Math.max(PRACTICE_MIN_FONT_PT, Math.floor(maxTwoLinePt * 100) / 100);
+    }
+
+    let lo = PRACTICE_MIN_FONT_PT;
+    let hi = maxTwoLinePt;
+    for (let iter = 0; iter < 14; iter++) {
+      const mid = (lo + hi) / 2;
+      if (fitsAtPt(mid)) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+
+    return Math.max(PRACTICE_MIN_FONT_PT, Math.min(basePt, Math.floor(lo * 100) / 100));
   }
 
   function fitPreviewPracticeTexts(containerEl) {
@@ -335,6 +454,7 @@
 
       const cellCs = window.getComputedStyle(cell);
       const availW = cell.clientWidth - (parseFloat(cellCs.paddingLeft) || 0) - (parseFloat(cellCs.paddingRight) || 0) - 1;
+      const availH = cell.clientHeight - (parseFloat(cellCs.paddingTop) || 0) - (parseFloat(cellCs.paddingBottom) || 0) - 0.5;
       if (availW <= 0) continue;
 
       const sheet = cell.closest ? cell.closest('.print-preview-sheet') : null;
@@ -344,18 +464,38 @@
         sheetInnerW = sheet.clientWidth - (parseFloat(sheetCs.paddingLeft) || 0) - (parseFloat(sheetCs.paddingRight) || 0);
       }
 
-      for (let pass = 0; pass < 2; pass++) {
-        const textW = Math.max(textEl.scrollWidth, textEl.getBoundingClientRect().width);
-        if (textW > availW) {
-          const curPx = parseFloat(window.getComputedStyle(textEl).fontSize) || 10;
-          const nextPx = Math.max(3, curPx * (availW / textW) * 0.96);
-          if (sheetInnerW > 0) {
-            textEl.style.fontSize = ((nextPx / sheetInnerW) * 100).toFixed(3) + 'cqw';
-          } else {
-            textEl.style.fontSize = nextPx.toFixed(2) + 'px';
-          }
+      for (let pass = 0; pass < 6; pass++) {
+        const cs = window.getComputedStyle(textEl);
+        const curPx = parseFloat(cs.fontSize) || 10;
+        const parsedLineH = parseFloat(cs.lineHeight);
+        const lineH = Number.isFinite(parsedLineH) && parsedLineH > 0 ? parsedLineH : (curPx * PRACTICE_LINE_HEIGHT);
+        const limitH = availH > 0
+          ? Math.min(availH, lineH * PRACTICE_MAX_LINES + 1.5)
+          : (lineH * PRACTICE_MAX_LINES + 1.5);
+
+        const rect = textEl.getBoundingClientRect();
+        const textW = Math.max(textEl.scrollWidth, rect.width);
+        const textH = Math.max(textEl.scrollHeight, rect.height);
+        const overW = textW > availW + 0.5;
+        const overH = textH > limitH;
+
+        if (!overW && !overH) break;
+
+        let ratio = 1;
+        if (overW) {
+          ratio = Math.min(ratio, (availW / textW) * 0.96);
+        }
+        if (overH) {
+          ratio = Math.min(ratio, Math.max(0.82, Math.min(0.94, Math.sqrt(limitH / textH))));
+        }
+
+        const nextPx = Math.max(2.5, curPx * ratio);
+        if (curPx - nextPx < 0.05) break;
+
+        if (sheetInnerW > 0) {
+          textEl.style.fontSize = ((nextPx / sheetInnerW) * 100).toFixed(3) + 'cqw';
         } else {
-          break;
+          textEl.style.fontSize = nextPx.toFixed(2) + 'px';
         }
       }
     }
