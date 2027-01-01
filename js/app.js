@@ -978,7 +978,7 @@
     if (!alignment || !Array.isArray(alignment.chunks) || alignment.chunks.length === 0) return;
 
     const opts = options && typeof options === 'object' ? options : {};
-    const toggleableNonClozeGloss = Boolean(opts.toggleableNonClozeGloss);
+    const toggleableNonClozeGloss = Boolean(opts.toggleableNonClozeGloss) && (!alignment.hasMatch || Boolean(clozeRevealed));
     const revealedSet = opts.revealedChunkIndices instanceof Set ? opts.revealedChunkIndices : null;
 
     const block = document.createElement('div');
