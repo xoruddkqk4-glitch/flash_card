@@ -102,6 +102,7 @@
     deckId: null,
     order: [],
     reverseMode: false,
+    faceOrderBadge: '',
     index: 0,
     stepIndex: 0,
     steps: [],
@@ -121,7 +122,7 @@
   const MODAL_IDS = [
     'import-modal', 'card-modal', 'deck-rename-modal', 'folder-modal', 'transfer-modal',
     'tts-modal', 'pass-criteria-modal', 'help-modal', 'sync-modal', 'confirm-modal', 'presentation-setup-modal',
-    'print-modal', 'match-history-modal', 'match-hof-modal'
+    'print-modal', 'match-history-modal', 'match-hof-modal', 'face-order-modal'
   ];
 
   const dom = {};
@@ -166,6 +167,7 @@
       'import-preview-box', 'import-detect-banner', 'import-preview-count', 'import-preview-warn', 'import-preview-list', 'btn-import-confirm',
       'card-modal', 'card-modal-title', 'card-sides-container', 'card-chunk-editor', 'btn-card-chunk-auto', 'btn-card-chunk-add', 'btn-card-chunk-clear', 'card-chunk-rows', 'card-cloze-preview', 'btn-card-save',
       'chunk-batch-modal', 'chunk-batch-scope', 'chunk-batch-summary', 'btn-chunk-batch-copy', 'chunk-batch-prompt-preview', 'chunk-batch-input', 'chunk-batch-status', 'btn-chunk-batch-apply',
+      'face-order-modal', 'btn-face-order-forward', 'btn-face-order-reverse', 'btn-face-order-all', 'face-order-preview', 'face-order-list', 'btn-face-order-reset', 'btn-face-order-apply',
       'deck-rename-modal', 'deck-rename-input', 'deck-folder-select', 'deck-archived-toggle',
       'rename-preset-group', 'rename-side-count-select', 'rename-side-labels-grid',
       'rename-cloze-row', 'rename-cloze-enabled', 'rename-cloze-selectors', 'rename-cloze-source', 'rename-cloze-target',
@@ -533,9 +535,108 @@
     return Storage.getCardSides(card, getDeckSideCount(deck));
   }
 
+  function isStandardForwardOrder(order, sideCount) {
+    if (!Array.isArray(order) || order.length !== sideCount) return false;
+    for (let i = 0; i < sideCount; i++) {
+      if (order[i] !== i) return false;
+    }
+    return true;
+  }
+
+  function isStandardReverseOrder(order, sideCount) {
+    if (!Array.isArray(order) || order.length !== sideCount) return false;
+    for (let i = 0; i < sideCount; i++) {
+      if (order[i] !== sideCount - 1 - i) return false;
+    }
+    return true;
+  }
+
+  function getConfiguredFaceOrder(deck) {
+    const sideCount = getDeckSideCount(deck);
+    const custom = deck && deck.session && typeof Storage.sanitizeFaceOrder === 'function'
+      ? Storage.sanitizeFaceOrder(deck.session.faceOrder, sideCount)
+      : null;
+    if (custom) return custom;
+    const base = [];
+    for (let i = 0; i < sideCount; i++) base.push(i);
+    if (deck && deck.session && deck.session.reverseMode) {
+      base.reverse();
+    }
+    return base;
+  }
+
+  function isCustomFaceOrderActive(deck) {
+    return !isStandardForwardOrder(getConfiguredFaceOrder(deck), getDeckSideCount(deck));
+  }
+
+  function formatFaceOrderSummary(deck) {
+    const sideCount = getDeckSideCount(deck);
+    const sideLabels = getDeckSideLabels(deck);
+    const order = getConfiguredFaceOrder(deck);
+    if (isStandardForwardOrder(order, sideCount)) {
+      return sideCount >= 3 ? ('1→' + sideCount + '면') : '앞→뒤';
+    }
+    if (isStandardReverseOrder(order, sideCount)) {
+      return sideCount >= 3 ? (sideCount + '→1면 (역방향)') : '뒤→앞 (역방향)';
+    }
+    if (order.length === 1) {
+      const idx = order[0];
+      return (idx + 1) + '면만 (' + (sideLabels[idx] || ((idx + 1) + '면')) + ')';
+    }
+    return order.map(function (i) { return i + 1; }).join('→') + '면 (맞춤)';
+  }
+
+  function formatFaceOrderBadge(deck) {
+    const sideCount = getDeckSideCount(deck);
+    const order = getConfiguredFaceOrder(deck);
+    if (isStandardForwardOrder(order, sideCount)) return '';
+    if (isStandardReverseOrder(order, sideCount)) return '역방향';
+    if (order.length === 1) return (order[0] + 1) + '면만';
+    return '맞춤 ' + order.map(function (i) { return i + 1; }).join('→');
+  }
+
+  function applyDeckFaceOrder(deck, rawOrder) {
+    if (!deck || !deck.session) return [];
+    const sideCount = getDeckSideCount(deck);
+    const cleaned = (typeof Storage.sanitizeFaceOrder === 'function'
+      ? Storage.sanitizeFaceOrder(rawOrder, sideCount)
+      : null) || [0];
+    if (isStandardForwardOrder(cleaned, sideCount)) {
+      deck.session.faceOrder = null;
+      deck.session.reverseMode = false;
+    } else if (isStandardReverseOrder(cleaned, sideCount)) {
+      deck.session.faceOrder = null;
+      deck.session.reverseMode = true;
+    } else {
+      deck.session.faceOrder = cleaned;
+      deck.session.reverseMode = false;
+    }
+    deck.session.faceIndex = 0;
+    deck.session.clozeRevealed = false;
+    deck.session.glossRevealed = false;
+    deck.session.isFlipped = false;
+    resetRevealedChunkGlosses();
+    return cleaned;
+  }
+
   function getActiveSideIndices(deck, card) {
     const sideCount = getDeckSideCount(deck);
     const sides = getCardSides(deck, card);
+    const custom = deck && deck.session && typeof Storage.sanitizeFaceOrder === 'function'
+      ? Storage.sanitizeFaceOrder(deck.session.faceOrder, sideCount)
+      : null;
+
+    if (custom) {
+      const present = custom.filter(function (idx) {
+        return sides[idx] && sides[idx].trim() !== '';
+      });
+      if (present.length > 0) return present;
+      for (let i = 0; i < sideCount; i++) {
+        if (sides[i] && sides[i].trim() !== '') return [i];
+      }
+      return [custom[0]];
+    }
+
     const indices = [0];
     for (let i = 1; i < sideCount; i++) {
       if (sides[i].trim() !== '') {
@@ -2207,14 +2308,8 @@
     dom['label-shuffle'].textContent = session.isShuffled ? '원래 순서' : '랜덤 섞기';
 
     const sideCount = getDeckSideCount(deck);
-    dom['btn-reverse'].classList.toggle('active', session.reverseMode);
-    if (sideCount >= 3) {
-      dom['label-reverse'].textContent = session.reverseMode
-        ? sideCount + '→1면 (역방향)'
-        : '1→' + sideCount + '면';
-    } else {
-      dom['label-reverse'].textContent = session.reverseMode ? '뒤→앞 (역방향)' : '앞→뒤';
-    }
+    dom['btn-reverse'].classList.toggle('active', isCustomFaceOrderActive(deck));
+    dom['label-reverse'].textContent = formatFaceOrderSummary(deck);
 
     dom['stat-known'].textContent = String(counts.known);
     dom['stat-unknown'].textContent = String(counts.unknown);
@@ -2396,7 +2491,9 @@
       stepsEl.appendChild(btn);
     });
 
-    dom['card-reverse-badge'].classList.toggle('hidden', !session.reverseMode);
+    const faceOrderBadge = formatFaceOrderBadge(deck);
+    dom['card-reverse-badge'].textContent = faceOrderBadge;
+    dom['card-reverse-badge'].classList.toggle('hidden', !faceOrderBadge);
 
     if (status === 'known') {
       dom['card-status-chip'].textContent = '✓ 알아요';
@@ -2458,7 +2555,12 @@
     bodyEl.classList.toggle('align-top', !exampleFace && (typo.tierClass === 'tier-xl' || typo.multilineLeft));
 
     const isLastFace = faceIndex >= activeSides.length - 1;
-    if (!isMulti) {
+    if (activeSides.length === 1 && !hasCloze) {
+      dom['label-flip'].textContent = isLast ? '완료 보기 →' : '다음 카드 →';
+      dom['card-hint'].textContent = isTouchDevice()
+        ? '알아요 · 몰라요 체크 후 탭 또는 스와이프로 다음 카드 이동'
+        : '알아요(↑) · 몰라요(↓) 체크 후 클릭/Space/→로 다음 카드 이동';
+    } else if (!isMulti) {
       dom['label-flip'].textContent = isAnswerSide ? '질문 보기' : '정답 보기';
       if (isTouchDevice()) {
         if (isAnswerSide) {
@@ -3076,6 +3178,20 @@
       return;
     }
 
+    // 단독 1면 모드: 빈칸이 없으면 다음 카드로 이동, 빈칸이 있으면 다시 가리기 순환
+    if (activeSides.length === 1) {
+      if (clozeResult && clozeResult.hasMatch) {
+        deck.session.clozeRevealed = false;
+        deck.updatedAt = Date.now();
+        persistState();
+        renderStudyView(deck);
+        maybeAutoSpeakCardSide();
+      } else {
+        goNext();
+      }
+      return;
+    }
+
     // 2단계: 다음 면으로 이동 (마지막 면이면 첫 면으로 순환)
     resetRevealedChunkGlosses();
     const nextFaceIdx = (safeFaceIdx + 1) % activeSides.length;
@@ -3251,23 +3367,239 @@
   function toggleReverse() {
     const deck = Storage.getActiveDeck(state);
     if (!deck) return;
+    const current = getConfiguredFaceOrder(deck);
+    if (current.length <= 1) {
+      showToast('선택된 면이 1개뿐이어서 순서를 뒤집을 수 없습니다.');
+      return;
+    }
     TTS.stop();
-    resetRevealedChunkGlosses();
-    deck.session.reverseMode = !deck.session.reverseMode;
-    deck.session.faceIndex = 0;
-    deck.session.clozeRevealed = false;
-    deck.session.glossRevealed = false;
-    deck.session.isFlipped = false;
+    applyDeckFaceOrder(deck, current.slice().reverse());
     deck.updatedAt = Date.now();
     persistState();
     renderStudyView(deck);
     triggerCardAnimation('flip');
+    showToast('면 표시 순서를 "' + formatFaceOrderSummary(deck) + '"(으)로 전환했습니다.');
+    maybeAutoSpeakCardSide();
+  }
+
+  let faceOrderDraft = [];
+  let draggedFaceOrderIdx = null;
+
+  function renderFaceOrderModal() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck || !dom['face-order-list'] || !dom['face-order-preview']) return;
+    const sideLabels = getDeckSideLabels(deck);
+    const currentCard = getCurrentCard(deck);
+    const sampleSides = currentCard ? getCardSides(deck, currentCard) : [];
+    const clozeCfg = deck.clozeConfig && deck.clozeConfig.enabled ? deck.clozeConfig : null;
+
+    const previewEl = dom['face-order-preview'];
+    previewEl.innerHTML = '';
+    const selected = faceOrderDraft.filter(function (item) { return item.enabled; });
+    selected.forEach(function (item, pos) {
+      if (pos > 0) {
+        const arrow = document.createElement('span');
+        arrow.className = 'face-order-arrow';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '→';
+        previewEl.appendChild(arrow);
+      }
+      const chip = document.createElement('span');
+      chip.className = 'face-order-chip';
+      chip.textContent = (item.sideIdx + 1) + ' ' + (sideLabels[item.sideIdx] || ((item.sideIdx + 1) + '면'));
+      previewEl.appendChild(chip);
+    });
+
+    const listEl = dom['face-order-list'];
+    listEl.innerHTML = '';
+    let visibleRank = 0;
+
+    faceOrderDraft.forEach(function (item, draftPos) {
+      const row = document.createElement('div');
+      row.className = 'face-order-item' + (item.enabled ? '' : ' is-hidden-face');
+      row.setAttribute('role', 'listitem');
+      row.setAttribute('data-draft-pos', String(draftPos));
+      row.draggable = true;
+
+      row.addEventListener('dragstart', function (e) {
+        if (e.target && e.target.closest && e.target.closest('button, input')) {
+          e.preventDefault();
+          return;
+        }
+        draggedFaceOrderIdx = draftPos;
+        row.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(draftPos));
+        }
+      });
+
+      row.addEventListener('dragend', function () {
+        draggedFaceOrderIdx = null;
+        row.classList.remove('dragging');
+        listEl.querySelectorAll('.drag-over').forEach(function (el) {
+          el.classList.remove('drag-over');
+        });
+      });
+
+      row.addEventListener('dragover', function (e) {
+        if (draggedFaceOrderIdx === null || draggedFaceOrderIdx === draftPos) return;
+        e.preventDefault();
+        row.classList.add('drag-over');
+      });
+
+      row.addEventListener('dragleave', function () {
+        row.classList.remove('drag-over');
+      });
+
+      row.addEventListener('drop', function (e) {
+        e.preventDefault();
+        row.classList.remove('drag-over');
+        if (draggedFaceOrderIdx === null || draggedFaceOrderIdx === draftPos) return;
+        const moved = faceOrderDraft.splice(draggedFaceOrderIdx, 1)[0];
+        faceOrderDraft.splice(draftPos, 0, moved);
+        draggedFaceOrderIdx = null;
+        renderFaceOrderModal();
+      });
+
+      const handle = document.createElement('span');
+      handle.className = 'face-order-handle';
+      handle.setAttribute('aria-hidden', 'true');
+      handle.title = '드래그하여 순서 변경';
+      handle.textContent = '⠿';
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'face-order-check';
+      cb.checked = item.enabled;
+      cb.setAttribute('aria-label', (item.sideIdx + 1) + '면 ' + (sideLabels[item.sideIdx] || '') + ' 표시 여부');
+      cb.addEventListener('change', function () {
+        if (!cb.checked) {
+          const enabledCount = faceOrderDraft.filter(function (x) { return x.enabled; }).length;
+          if (enabledCount <= 1) {
+            cb.checked = true;
+            showToast('최소 1개 이상의 면을 선택해야 합니다.');
+            return;
+          }
+        }
+        item.enabled = cb.checked;
+        renderFaceOrderModal();
+      });
+
+      const rank = document.createElement('span');
+      rank.className = 'face-order-rank';
+      if (item.enabled) {
+        visibleRank += 1;
+        rank.textContent = visibleRank + '번째';
+      } else {
+        rank.textContent = '숨김';
+      }
+
+      const info = document.createElement('div');
+      info.className = 'face-order-info';
+      const titleRow = document.createElement('div');
+      titleRow.className = 'face-order-title-row';
+      const titleSpan = document.createElement('span');
+      titleSpan.textContent = (item.sideIdx + 1) + ' · ' + (sideLabels[item.sideIdx] || ((item.sideIdx + 1) + '면'));
+      titleRow.appendChild(titleSpan);
+      if (clozeCfg && clozeCfg.targetSide === item.sideIdx) {
+        const clozeTag = document.createElement('span');
+        clozeTag.className = 'face-order-cloze-tag';
+        clozeTag.textContent = '빈칸 ( )';
+        titleRow.appendChild(clozeTag);
+      }
+      info.appendChild(titleRow);
+
+      const sampleRaw = String(sampleSides[item.sideIdx] || '').replace(/\s+/g, ' ').trim();
+      const sampleEl = document.createElement('div');
+      sampleEl.className = 'face-order-sample';
+      sampleEl.textContent = sampleRaw ? sampleRaw : '(현재 카드에 내용 없음)';
+      info.appendChild(sampleEl);
+
+      const moveWrap = document.createElement('div');
+      moveWrap.className = 'face-order-move-btns';
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'btn btn-ghost btn-sm';
+      upBtn.textContent = '↑';
+      upBtn.title = '위로 이동';
+      upBtn.setAttribute('aria-label', (item.sideIdx + 1) + '면 위로 이동');
+      upBtn.disabled = draftPos === 0;
+      upBtn.addEventListener('click', function () {
+        if (draftPos <= 0) return;
+        const tmp = faceOrderDraft[draftPos - 1];
+        faceOrderDraft[draftPos - 1] = faceOrderDraft[draftPos];
+        faceOrderDraft[draftPos] = tmp;
+        renderFaceOrderModal();
+      });
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'btn btn-ghost btn-sm';
+      downBtn.textContent = '↓';
+      downBtn.title = '아래로 이동';
+      downBtn.setAttribute('aria-label', (item.sideIdx + 1) + '면 아래로 이동');
+      downBtn.disabled = draftPos === faceOrderDraft.length - 1;
+      downBtn.addEventListener('click', function () {
+        if (draftPos >= faceOrderDraft.length - 1) return;
+        const tmp = faceOrderDraft[draftPos + 1];
+        faceOrderDraft[draftPos + 1] = faceOrderDraft[draftPos];
+        faceOrderDraft[draftPos] = tmp;
+        renderFaceOrderModal();
+      });
+
+      moveWrap.appendChild(upBtn);
+      moveWrap.appendChild(downBtn);
+
+      row.appendChild(handle);
+      row.appendChild(cb);
+      row.appendChild(rank);
+      row.appendChild(info);
+      row.appendChild(moveWrap);
+      listEl.appendChild(row);
+    });
+  }
+
+  function openFaceOrderModal() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck) return;
     const sideCount = getDeckSideCount(deck);
-    if (sideCount >= 3) {
-      showToast(deck.session.reverseMode ? sideCount + '→1면(역방향) 모드로 전환했습니다.' : '1→' + sideCount + '면 모드로 전환했습니다.');
-    } else {
-      showToast(deck.session.reverseMode ? '뒤→앞(역방향) 모드로 전환했습니다.' : '앞→뒤 모드로 전환했습니다.');
+    const configured = getConfiguredFaceOrder(deck);
+    const seen = new Set();
+    faceOrderDraft = [];
+    configured.forEach(function (idx) {
+      if (idx >= 0 && idx < sideCount && !seen.has(idx)) {
+        seen.add(idx);
+        faceOrderDraft.push({ sideIdx: idx, enabled: true });
+      }
+    });
+    for (let i = 0; i < sideCount; i++) {
+      if (!seen.has(i)) {
+        faceOrderDraft.push({ sideIdx: i, enabled: false });
+      }
     }
+    renderFaceOrderModal();
+    openModal('face-order-modal');
+  }
+
+  function applyFaceOrderDraft() {
+    const deck = Storage.getActiveDeck(state);
+    if (!deck) return;
+    const selected = faceOrderDraft
+      .filter(function (item) { return item.enabled; })
+      .map(function (item) { return item.sideIdx; });
+    if (selected.length === 0) {
+      showToast('최소 1개 이상의 면을 선택해야 합니다.');
+      return;
+    }
+    TTS.stop();
+    applyDeckFaceOrder(deck, selected);
+    deck.updatedAt = Date.now();
+    persistState();
+    renderStudyView(deck);
+    closeModal('face-order-modal');
+    triggerCardAnimation('flip');
+    showToast('면 표시 순서를 "' + formatFaceOrderSummary(deck) + '"(으)로 적용했습니다.');
     maybeAutoSpeakCardSide();
   }
 
@@ -6586,7 +6918,7 @@
       ? '오답만'
       : (session.filterMode === 'bookmarked' ? '북마크' : '전체');
     const orderName = session.isShuffled ? '랜덤 섞기' : '원래 순서';
-    const dirName = session.reverseMode ? '뒤→앞 (역방향)' : '앞→뒤';
+    const dirName = formatFaceOrderSummary(deck);
     dom['pres-setup-summary'].textContent =
       '대상: ' + filterName + ' · ' + orderName + ' · ' + dirName + ' · 총 ' + session.order.length + '장';
 
@@ -6838,7 +7170,8 @@
       dom['pres-progress-text'].textContent = presentation.order.length + ' / ' + presentation.order.length;
       dom['pres-face-badge'].textContent = '완료';
       dom['pres-face-badge'].className = 'face-badge front';
-      dom['pres-reverse-badge'].classList.toggle('hidden', !presentation.reverseMode);
+      dom['pres-reverse-badge'].textContent = presentation.faceOrderBadge;
+      dom['pres-reverse-badge'].classList.toggle('hidden', !presentation.faceOrderBadge);
       dom['btn-pres-bookmark'].disabled = true;
       dom['btn-pres-tts'].disabled = true;
       if (dom['btn-pres-chunk-gloss']) dom['btn-pres-chunk-gloss'].classList.add('hidden');
@@ -6883,7 +7216,8 @@
       dom['pres-watermark'].setAttribute('data-letter', isBackVisual ? 'A' : 'Q');
     }
     dom['pres-face-badge'].className = 'face-badge ' + (isBackVisual ? 'back' : 'front');
-    dom['pres-reverse-badge'].classList.toggle('hidden', !presentation.reverseMode);
+    dom['pres-reverse-badge'].textContent = presentation.faceOrderBadge;
+    dom['pres-reverse-badge'].classList.toggle('hidden', !presentation.faceOrderBadge);
 
     dom['pres-card'].classList.toggle('is-back', isBackVisual);
     dom['presentation-overlay'].classList.toggle('is-back', isBackVisual);
@@ -6942,6 +7276,7 @@
     presentation.deckId = deck.id;
     presentation.order = deck.session.order.slice();
     presentation.reverseMode = Boolean(deck.session.reverseMode);
+    presentation.faceOrderBadge = formatFaceOrderBadge(deck);
     presentation.index = startIndex;
     const firstCard = Storage.getCardById(deck, presentation.order[startIndex]);
     presentation.steps = buildPresentationSteps(deck, firstCard);
@@ -7855,7 +8190,46 @@
     }
 
     dom['btn-shuffle'].addEventListener('click', toggleShuffle);
-    dom['btn-reverse'].addEventListener('click', toggleReverse);
+    dom['btn-reverse'].addEventListener('click', openFaceOrderModal);
+    if (dom['btn-face-order-forward']) {
+      dom['btn-face-order-forward'].addEventListener('click', function () {
+        const deck = Storage.getActiveDeck(state);
+        if (!deck) return;
+        const count = getDeckSideCount(deck);
+        faceOrderDraft = [];
+        for (let i = 0; i < count; i++) faceOrderDraft.push({ sideIdx: i, enabled: true });
+        renderFaceOrderModal();
+      });
+    }
+    if (dom['btn-face-order-reverse']) {
+      dom['btn-face-order-reverse'].addEventListener('click', function () {
+        const deck = Storage.getActiveDeck(state);
+        if (!deck) return;
+        const count = getDeckSideCount(deck);
+        faceOrderDraft = [];
+        for (let i = count - 1; i >= 0; i--) faceOrderDraft.push({ sideIdx: i, enabled: true });
+        renderFaceOrderModal();
+      });
+    }
+    if (dom['btn-face-order-all']) {
+      dom['btn-face-order-all'].addEventListener('click', function () {
+        faceOrderDraft.forEach(function (item) { item.enabled = true; });
+        renderFaceOrderModal();
+      });
+    }
+    if (dom['btn-face-order-reset']) {
+      dom['btn-face-order-reset'].addEventListener('click', function () {
+        const deck = Storage.getActiveDeck(state);
+        if (!deck) return;
+        const count = getDeckSideCount(deck);
+        faceOrderDraft = [];
+        for (let i = 0; i < count; i++) faceOrderDraft.push({ sideIdx: i, enabled: true });
+        renderFaceOrderModal();
+      });
+    }
+    if (dom['btn-face-order-apply']) {
+      dom['btn-face-order-apply'].addEventListener('click', applyFaceOrderDraft);
+    }
     dom['btn-study-add-card'].addEventListener('click', function () {
       openCardModal(null);
     });

@@ -1045,6 +1045,22 @@
     };
   }
 
+  function sanitizeFaceOrder(rawOrder, sideCount) {
+    if (!Array.isArray(rawOrder) || rawOrder.length === 0) return null;
+    const count = clampSideCount(sideCount, MIN_SIDES);
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawOrder.length; i++) {
+      const n = Number(rawOrder[i]);
+      if (!Number.isFinite(n)) continue;
+      const idx = Math.floor(n);
+      if (idx < 0 || idx >= count || seen.has(idx)) continue;
+      seen.add(idx);
+      out.push(idx);
+    }
+    return out.length > 0 ? out : null;
+  }
+
   function createDefaultSession(cardIds) {
     return {
       order: Array.isArray(cardIds) ? cardIds.slice() : [],
@@ -1054,6 +1070,7 @@
       glossRevealed: false,
       isFlipped: false,
       reverseMode: false,
+      faceOrder: null,
       filterMode: 'all',
       setSize: 0,
       setIndex: 0,
@@ -1173,6 +1190,7 @@
       : (rawSession.isFlipped ? 1 : 0);
     if (faceIndex < 0) faceIndex = 0;
     if (faceIndex >= schema.sideCount) faceIndex = schema.sideCount - 1;
+    const faceOrder = sanitizeFaceOrder(rawSession.faceOrder, schema.sideCount);
 
     return {
       id: typeof rawDeck.id === 'string' && rawDeck.id ? rawDeck.id : generateId('deck'),
@@ -1199,7 +1217,8 @@
         clozeRevealed: Boolean(rawSession.clozeRevealed),
         glossRevealed: Boolean(rawSession.glossRevealed),
         isFlipped: faceIndex > 0,
-        reverseMode: Boolean(rawSession.reverseMode),
+        reverseMode: faceOrder ? false : Boolean(rawSession.reverseMode),
+        faceOrder: faceOrder,
         filterMode: filterMode,
         setSize: setSize,
         setIndex: setIndex,
@@ -1540,6 +1559,7 @@
     }
 
     if (deck.session) {
+      deck.session.faceOrder = sanitizeFaceOrder(deck.session.faceOrder, schema.sideCount);
       deck.session.faceIndex = 0;
       deck.session.clozeRevealed = false;
       deck.session.glossRevealed = false;
@@ -2268,6 +2288,7 @@
     getActiveDeck: getActiveDeck,
     getCardById: getCardById,
     sanitizeSetSize: sanitizeSetSize,
+    sanitizeFaceOrder: sanitizeFaceOrder,
     getSetInfo: getSetInfo,
     getDeckSetSummaries: getDeckSetSummaries,
     getFilteredCardIds: getFilteredCardIds,

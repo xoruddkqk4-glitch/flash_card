@@ -6474,6 +6474,174 @@ kbd {
   }
 }
 
+/* =========================================================
+   카드 면 선택 및 순서 설정 모달
+   ========================================================= */
+.face-order-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.face-order-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  min-height: 44px;
+}
+
+.face-order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: var(--accent-front-soft);
+  border: 1px solid var(--accent-front);
+  color: var(--accent-front);
+  white-space: nowrap;
+}
+
+.face-order-arrow {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  user-select: none;
+}
+
+.face-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.face-order-item {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.face-order-item.is-hidden-face {
+  opacity: 0.55;
+  background: var(--bg-canvas);
+}
+
+.face-order-item.dragging {
+  opacity: 0.45;
+}
+
+.face-order-item.drag-over {
+  border-color: var(--accent-front);
+  background: var(--accent-front-soft);
+}
+
+.face-order-handle {
+  cursor: grab;
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1;
+  user-select: none;
+  padding: 4px 2px;
+}
+
+.face-order-handle:active {
+  cursor: grabbing;
+}
+
+.face-order-check {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-front);
+  cursor: pointer;
+  margin: 0;
+}
+
+.face-order-rank {
+  min-width: 48px;
+  text-align: center;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--accent-front-soft);
+  color: var(--accent-front);
+  white-space: nowrap;
+}
+
+.face-order-item.is-hidden-face .face-order-rank {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.face-order-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.face-order-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.face-order-cloze-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--cloze-blank-bg);
+  color: var(--cloze-blank-text);
+  border: 1px solid var(--cloze-blank-border);
+}
+
+.face-order-sample {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.face-order-move-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.face-order-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.face-order-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0s !important;

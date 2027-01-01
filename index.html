@@ -10,16 +10,16 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="css/style.css?v=20270102f">
+  <link rel="stylesheet" href="css/style.css?v=20270102h">
   <script src="js/parser.js" defer></script>
-  <script src="js/storage.js?v=20270102f" defer></script>
+  <script src="js/storage.js?v=20270102h" defer></script>
   <script src="js/cloze.js" defer></script>
-  <script src="js/chunker.js?v=20270102f" defer></script>
+  <script src="js/chunker.js?v=20270102h" defer></script>
   <script src="js/quiz.js" defer></script>
   <script src="js/tts.js" defer></script>
   <script src="js/sync.js" defer></script>
   <script src="js/print.js" defer></script>
-  <script src="js/app.js?v=20270102g" defer></script>
+  <script src="js/app.js?v=20270102h" defer></script>
 </head>
 <body>
   <div id="app-shell" class="app-shell">
@@ -232,7 +232,7 @@
             <button id="btn-shuffle" class="tool-btn" type="button" title="카드 순서 무작위 섞기 (S)">
               <span aria-hidden="true">🔀</span> <span id="label-shuffle">랜덤 섞기</span>
             </button>
-            <button id="btn-reverse" class="tool-btn" type="button" title="뒷면을 보고 앞면 맞추기 전환 (R)">
+            <button id="btn-reverse" class="tool-btn" type="button" title="보여줄 면 선택 및 순서 설정 (단축키 R: 현재 순서 뒤집기)">
               <span aria-hidden="true">⇄</span> <span id="label-reverse">앞→뒤</span>
             </button>
             <button id="btn-study-add-card" class="tool-btn" type="button" title="현재 덱에 새 카드 추가">
@@ -1507,6 +1507,34 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" type="button" data-close-modal="chunk-batch-modal">취소</button>
         <button id="btn-chunk-batch-apply" class="btn btn-primary" type="button" disabled>직독직해 일괄 반영</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 카드 면 선택 및 표시 순서 설정 -->
+  <div id="face-order-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="face-order-modal-title">
+    <div class="modal-backdrop" data-close-modal="face-order-modal"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="face-order-modal-title">⇄ 카드 면 선택 및 순서 설정</h2>
+        <button class="icon-btn" type="button" data-close-modal="face-order-modal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="field-hint">보고 싶은 면만 체크하고, 드래그하거나 ↑/↓ 버튼으로 표시 순서를 자유롭게 정할 수 있습니다. (단축키 <code>R</code>: 현재 선택 순서 뒤집기)</p>
+        <div class="face-order-presets">
+          <button id="btn-face-order-forward" class="btn btn-secondary btn-sm" type="button">순방향</button>
+          <button id="btn-face-order-reverse" class="btn btn-secondary btn-sm" type="button">역방향</button>
+          <button id="btn-face-order-all" class="btn btn-secondary btn-sm" type="button">전체 선택</button>
+        </div>
+        <div id="face-order-preview" class="face-order-preview" aria-live="polite"></div>
+        <div id="face-order-list" class="face-order-list" role="list"></div>
+      </div>
+      <div class="modal-footer face-order-footer">
+        <button id="btn-face-order-reset" class="btn btn-ghost" type="button">기본값(순방향)</button>
+        <div class="face-order-footer-right">
+          <button class="btn btn-ghost" type="button" data-close-modal="face-order-modal">취소</button>
+          <button id="btn-face-order-apply" class="btn btn-primary" type="button">적용</button>
+        </div>
       </div>
     </div>
   </div>
