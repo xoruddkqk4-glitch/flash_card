@@ -370,7 +370,7 @@ select:focus-visible {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
 .deck-empty-note {
@@ -383,7 +383,7 @@ select:focus-visible {
 .folder-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .folder-header {
@@ -391,14 +391,16 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 5px 6px;
+  padding: 6px 6px 6px 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--accent-front);
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .folder-header:hover {
-  background: var(--bg-subtle);
+  background: var(--bg-hover);
 }
 
 .folder-header.drag-over {
@@ -406,19 +408,54 @@ select:focus-visible {
   border-color: var(--accent-front);
 }
 
+.folder-header.ungrouped-header,
+.folder-header.archives-header {
+  background: transparent;
+  border: 1px dashed var(--border-color);
+  border-left: 3px solid var(--border-strong);
+}
+
+.folder-header.ungrouped-header:hover,
+.folder-header.archives-header:hover {
+  background: var(--bg-subtle);
+}
+
+.folder-header.ungrouped-header .folder-toggle-btn,
+.folder-header.archives-header .folder-toggle-btn {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
 .folder-toggle-btn {
   flex: 1;
   min-width: 0;
   background: none;
   border: none;
-  padding: 4px 2px;
+  padding: 2px 2px;
   text-align: left;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: var(--text-secondary);
+  gap: 5px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.folder-chevron {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  width: 10px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.folder-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--accent-front);
+  flex-shrink: 0;
 }
 
 .folder-name {
@@ -428,23 +465,63 @@ select:focus-visible {
 }
 
 .folder-count {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 .folder-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.folder-actions .deck-mini-btn {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 1px 2px;
 }
 
 .folder-decks {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding-left: 8px;
+  gap: 4px;
+  margin-left: 11px;
+  padding: 4px 0 2px 11px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.ungrouped-group .folder-decks,
+.archives-group .folder-decks {
+  border-left-color: var(--border-color);
+}
+
+.folder-decks > .deck-node {
+  position: relative;
+}
+
+.folder-decks > .deck-node::before {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: 17px;
+  width: 9px;
+  height: 1.5px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+
+.ungrouped-group .folder-decks > .deck-node::before,
+.archives-group .folder-decks > .deck-node::before {
+  background: var(--border-color);
 }
 
 .folder-empty-note {
@@ -460,7 +537,7 @@ select:focus-visible {
 }
 
 .deck-tree-toggle {
-  width: 18px;
+  width: 16px;
   min-height: 24px;
   padding: 0;
   background: none;
@@ -480,14 +557,36 @@ select:focus-visible {
   color: var(--text-primary);
 }
 
+.deck-leaf-icon {
+  width: 16px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.deck-leaf-icon::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.deck-item.active .deck-leaf-icon::before {
+  background: var(--accent-front);
+}
+
 .deck-item {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 5px;
-  padding: 6px 8px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-color);
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
@@ -514,8 +613,8 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-left: 22px;
-  margin: 1px 0 4px 12px;
+  padding-left: 16px;
+  margin: 1px 0 2px 8px;
 }
 
 .deck-set-item {
@@ -531,8 +630,8 @@ select:focus-visible {
   border: 1px solid transparent;
   background: none;
   text-align: left;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
+  font-size: 0.78rem;
+  color: var(--text-muted);
   cursor: default;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -554,7 +653,7 @@ select:focus-visible {
 .deck-set-item::before {
   content: '';
   position: absolute;
-  left: -12px;
+  left: -9px;
   top: -3px;
   bottom: -3px;
   width: 1.5px;
@@ -568,9 +667,9 @@ select:focus-visible {
 .deck-set-item::after {
   content: '';
   position: absolute;
-  left: -12px;
+  left: -9px;
   top: 50%;
-  width: 10px;
+  width: 7px;
   height: 1.5px;
   background: var(--border-color);
 }
@@ -622,11 +721,12 @@ select:focus-visible {
 
 .deck-item:hover {
   background: var(--bg-subtle);
+  border-color: var(--border-strong);
 }
 
 .deck-item.active {
   background: var(--accent-front-soft);
-  border-color: rgba(47, 133, 90, 0.3);
+  border-color: var(--accent-front);
 }
 
 .deck-item.dragging,
@@ -1000,10 +1100,14 @@ select:focus-visible {
   flex: 0 1 auto;
   min-width: 0;
   font-weight: 600;
-  font-size: 0.92rem;
+  font-size: 0.84rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.deck-item.active .deck-item-name {
+  font-weight: 700;
 }
 
 .deck-mini-btn {
@@ -3310,7 +3414,8 @@ kbd {
     min-height: 44px;
   }
 
-  .deck-item-actions .deck-mini-btn {
+  .deck-item-actions .deck-mini-btn,
+  .folder-actions .deck-mini-btn {
     min-width: 34px;
     min-height: 34px;
   }
@@ -3422,7 +3527,8 @@ kbd {
     min-height: 44px;
   }
 
-  .deck-item-actions .deck-mini-btn {
+  .deck-item-actions .deck-mini-btn,
+  .folder-actions .deck-mini-btn {
     min-width: 34px;
     min-height: 34px;
   }

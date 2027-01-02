@@ -1989,6 +1989,11 @@
         renderSidebar();
       });
       item.appendChild(treeToggleBtn);
+    } else {
+      const leafIcon = document.createElement('span');
+      leafIcon.className = 'deck-leaf-icon';
+      leafIcon.setAttribute('aria-hidden', 'true');
+      item.appendChild(leafIcon);
     }
 
     item.appendChild(body);
@@ -2027,6 +2032,29 @@
     }
 
     return node;
+  }
+
+  function createFolderIconSvg(isOpen) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('class', 'folder-icon');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    if (isOpen) {
+      path.setAttribute('d', 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2');
+    } else {
+      path.setAttribute('d', 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z');
+    }
+    svg.appendChild(path);
+    return svg;
   }
 
   function renderSidebar() {
@@ -2114,15 +2142,19 @@
         });
 
         const arrow = document.createElement('span');
+        arrow.className = 'folder-chevron';
         arrow.textContent = folder.collapsed ? '▸' : '▾';
+        const fIcon = createFolderIconSvg(!folder.collapsed);
         const fName = document.createElement('span');
         fName.className = 'folder-name';
         fName.textContent = folder.name;
+        fName.title = folder.name;
         const fCount = document.createElement('span');
         fCount.className = 'folder-count tabular-nums';
-        fCount.textContent = '(' + groupDecks.length + ')';
+        fCount.textContent = String(groupDecks.length);
 
         toggleBtn.appendChild(arrow);
+        toggleBtn.appendChild(fIcon);
         toggleBtn.appendChild(fName);
         toggleBtn.appendChild(fCount);
 
@@ -2192,10 +2224,10 @@
 
       const ungroupedDecks = activeDecks.filter(function (d) { return !d.folderId; });
       const ungroupedEl = document.createElement('div');
-      ungroupedEl.className = 'folder-group';
+      ungroupedEl.className = 'folder-group ungrouped-group';
 
       const ungroupedHeader = document.createElement('div');
-      ungroupedHeader.className = 'folder-header';
+      ungroupedHeader.className = 'folder-header ungrouped-header';
       ungroupedHeader.addEventListener('dragover', function (e) {
         if (!draggedDeckId) return;
         e.preventDefault();
@@ -2216,7 +2248,14 @@
 
       const ungroupedTitle = document.createElement('div');
       ungroupedTitle.className = 'folder-toggle-btn';
-      ungroupedTitle.textContent = '미분류 (' + ungroupedDecks.length + ')';
+      const uName = document.createElement('span');
+      uName.className = 'folder-name';
+      uName.textContent = '미분류';
+      const uCount = document.createElement('span');
+      uCount.className = 'folder-count tabular-nums';
+      uCount.textContent = String(ungroupedDecks.length);
+      ungroupedTitle.appendChild(uName);
+      ungroupedTitle.appendChild(uCount);
       ungroupedHeader.appendChild(ungroupedTitle);
       ungroupedEl.appendChild(ungroupedHeader);
 
@@ -2278,13 +2317,14 @@
       });
 
       const archArrow = document.createElement('span');
+      archArrow.className = 'folder-chevron';
       archArrow.textContent = archivesCollapsed ? '▸' : '▾';
       const archName = document.createElement('span');
       archName.className = 'folder-name';
       archName.textContent = '📦 Archives';
       const archCount = document.createElement('span');
       archCount.className = 'folder-count tabular-nums';
-      archCount.textContent = '(' + archivedDecks.length + ')';
+      archCount.textContent = String(archivedDecks.length);
 
       archToggleBtn.appendChild(archArrow);
       archToggleBtn.appendChild(archName);
