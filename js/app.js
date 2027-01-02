@@ -171,7 +171,7 @@
       'deck-rename-modal', 'deck-rename-input', 'deck-folder-select', 'deck-archived-toggle',
       'rename-preset-group', 'rename-side-count-select', 'rename-side-labels-grid',
       'rename-cloze-row', 'rename-cloze-enabled', 'rename-cloze-selectors', 'rename-cloze-source', 'rename-cloze-target',
-      'btn-deck-rename-save',
+      'btn-deck-rename-save', 'btn-deck-rename-delete',
       'folder-modal', 'folder-modal-title', 'folder-name-input', 'btn-folder-save',
       'transfer-modal', 'transfer-modal-title', 'transfer-summary', 'transfer-target-deck', 'transfer-mode-select', 'btn-transfer-confirm',
       'tts-modal', 'tts-lang-front', 'tts-lang-back', 'tts-rate-select',
@@ -1859,7 +1859,7 @@
     item.draggable = true;
 
     item.addEventListener('dragstart', function (e) {
-      if (e.target && e.target.closest && e.target.closest('.deck-tree-toggle, .pass-light-table')) {
+      if (e.target && e.target.closest && e.target.closest('.deck-item-actions, .deck-tree-toggle, .pass-light-table')) {
         e.preventDefault();
         return;
       }
@@ -1916,6 +1916,7 @@
     const nameEl = document.createElement('span');
     nameEl.className = 'deck-item-name';
     nameEl.textContent = deck.name;
+    nameEl.title = deck.name;
     titleRow.appendChild(nameEl);
     if (deck.passCriteria && typeof deck.passCriteria === 'object') {
       const ovBadge = document.createElement('span');
@@ -1948,7 +1949,29 @@
     });
 
     selectBtn.appendChild(titleRow);
-    body.appendChild(selectBtn);
+
+    const headRow = document.createElement('div');
+    headRow.className = 'deck-item-head';
+    headRow.appendChild(selectBtn);
+
+    const actions = document.createElement('div');
+    actions.className = 'deck-item-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'deck-mini-btn';
+    editBtn.title = '덱 수정 (이름 · 폴더 · 보관 · 면 구성)';
+    editBtn.setAttribute('aria-label', deck.name + ' 수정');
+    editBtn.textContent = '✎';
+    editBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      hidePassLightPopover();
+      openRenameModal(deck.id);
+    });
+
+    actions.appendChild(editBtn);
+    headRow.appendChild(actions);
+    body.appendChild(headRow);
     body.appendChild(createPassLightTable(Storage.getDeckPassOverview(state, deck), false));
 
     if (hasSetTree) {
@@ -3008,6 +3031,7 @@
     if (!deck) {
       dom['btn-print'].disabled = true;
       dom['active-deck-title'].textContent = '플래시카드';
+      dom['active-deck-title'].title = '플래시카드';
       dom['view-tabs'].classList.add('hidden');
       dom['topbar-study-filters'].classList.add('hidden');
       dom['empty-state'].classList.remove('hidden');
@@ -3018,6 +3042,7 @@
 
     dom['btn-print'].disabled = deck.cards.length === 0;
     dom['active-deck-title'].textContent = deck.name;
+    dom['active-deck-title'].title = deck.name;
     dom['view-tabs'].classList.remove('hidden');
     dom['topbar-study-filters'].classList.toggle('hidden', currentTab !== 'study');
     dom['empty-state'].classList.add('hidden');
@@ -8647,6 +8672,14 @@
     });
 
     dom['btn-deck-rename-save'].addEventListener('click', saveRenameModal);
+    if (dom['btn-deck-rename-delete']) {
+      dom['btn-deck-rename-delete'].addEventListener('click', function () {
+        const targetId = renamingDeckId;
+        if (!targetId) return;
+        closeModal('deck-rename-modal');
+        handleDeleteDeck(targetId);
+      });
+    }
     dom['deck-rename-input'].addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();

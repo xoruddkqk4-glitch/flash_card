@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="css/style.css?v=20270102h">
+  <link rel="stylesheet" href="css/style.css?v=20270102i">
   <script src="js/parser.js" defer></script>
   <script src="js/storage.js?v=20270102h" defer></script>
   <script src="js/cloze.js" defer></script>
@@ -19,7 +19,7 @@
   <script src="js/tts.js" defer></script>
   <script src="js/sync.js" defer></script>
   <script src="js/print.js" defer></script>
-  <script src="js/app.js?v=20270102h" defer></script>
+  <script src="js/app.js?v=20270102i" defer></script>
 </head>
 <body>
   <div id="app-shell" class="app-shell">
@@ -109,7 +109,7 @@
                 <option value="20">20개씩</option>
                 <option value="30">30개씩</option>
                 <option value="50">50개씩</option>
-                <option value="custom">직접 입력 (n개씩)</option>
+                <option value="custom">직접 입력</option>
               </select>
               <div id="study-set-custom-wrap" class="study-set-custom-wrap hidden">
                 <input id="study-set-custom-input" class="study-set-custom-input tabular-nums" type="number" min="1" max="1000" step="1" inputmode="numeric" placeholder="n" aria-label="직접 입력할 세트당 단어 수">
@@ -801,9 +801,12 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" type="button" data-close-modal="deck-rename-modal">취소</button>
-        <button id="btn-deck-rename-save" class="btn btn-primary" type="button">저장</button>
+      <div class="modal-footer modal-footer-split">
+        <button id="btn-deck-rename-delete" class="btn btn-danger btn-sm" type="button">덱 삭제</button>
+        <div class="modal-footer-actions">
+          <button class="btn btn-ghost" type="button" data-close-modal="deck-rename-modal">취소</button>
+          <button id="btn-deck-rename-save" class="btn btn-primary" type="button">저장</button>
+        </div>
       </div>
     </div>
   </div>
